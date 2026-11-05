@@ -1,0 +1,3 @@
+# Omnibus account for all Customers
+
+Alpaca's paper Trading API provides one brokerage account per API key and has no sub-accounts, but our system holds many Customers, each with their own Ledger Accounts. We route every Customer's orders through a single Omnibus Account and track who owns what only in our own ledger, rather than using the Broker API sandbox (one Alpaca account per Customer), whose eligibility for individual developers is unconfirmed and which adds significant setup. The trade-off is that Alpaca cannot verify any individual Customer, so reconciliation compares the Street Accounts per Unit against the Omnibus Account, and Customer balances are checked only internally.

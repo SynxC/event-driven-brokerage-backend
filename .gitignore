@@ -1,0 +1,21 @@
+# Secrets: Alpaca keys and any local config come from the environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Go build output and tooling
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+go.work.sum
+
+# Local tooling
+.idea/
+.vscode/
+.DS_Store
+*.log
+tmp/

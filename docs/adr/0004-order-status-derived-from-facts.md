@@ -1,0 +1,3 @@
+# Order Status is derived from facts and only moves forward
+
+Order events from the Broker can arrive out of order or more than once; a cancel can arrive before its accept. Instead of a strict state machine, we record facts about the Order (accepted, filled quantity, and whether it ended as canceled, rejected or expired) and compute Order Status from them, so arrival order doesn't change the result. Status only moves forward: a late event that would move it backward is recorded but leaves the Status unchanged. A strict machine would have to reject early events or buffer them, and a buffered event whose predecessor never arrives leaves the Order stuck.
