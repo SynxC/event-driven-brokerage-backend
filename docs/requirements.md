@@ -163,7 +163,7 @@ The order service's database holds three tables; the ledger's holds three.
 | orders | id, client\_order\_id (unique), customer\_id, symbol, side, qty, filled\_qty, accepted, terminal\_reason, status, version, created\_at | One row per Order; Status is computed from the fact columns; `version` guards concurrent updates |
 | idempotency\_keys | customer\_id, key, request\_hash, response, state, created\_at | Unique on (customer\_id, key); kept for 24 hours |
 | outbox | id, aggregate\_id, event\_type, payload, created\_at, published\_at | Written in the same transaction as the Order change; the relay sets `published_at` |
-| ledger\_accounts | id, owner (a Customer or the firm), kind (cash, position, street, fees, firm\_capital), unit | One cash Ledger Account per Customer, one position Ledger Account per Customer per symbol, one Street Account per Unit |
+| ledger\_accounts | id, owner (a Customer or the firm), kind (cash, position, street, firm\_capital), unit | One cash Ledger Account per Customer, one position Ledger Account per Customer per symbol, one Street Account per Unit; Fees pass through from Customer cash to Street USD, so there is no fees account |
 | journal\_entries | id, order\_id, cum\_filled\_qty, source\_event\_id, description, posted\_at | Unique on (order\_id, cum\_filled\_qty) for Fill entries: the Fill Identity that makes posting idempotent |
 | postings | id, entry\_id, ledger\_account\_id, unit, amount (signed) | At least 2 per entry; amounts sum to zero per Unit, enforced in the posting function |
 
