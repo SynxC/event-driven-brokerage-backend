@@ -8,11 +8,11 @@
 
 **Builder:** the developer writes the Ledger logic (learning mode). An agent may scaffold the Go module, the decimal dependency and the test wiring.
 
-- [ ] Opening the Omnibus Account with 100,000 USD leaves Street USD at +100,000 and Firm Capital at −100,000
-- [ ] A second opening is refused and changes no balance
-- [ ] A Journal Entry with one Posting is refused
-- [ ] A Journal Entry whose Postings don't sum to zero in some Unit is refused, and the refusal names the Unit
-- [ ] Balances are computed from Postings; no balance is stored
-- [ ] The invariant check reports clean after opening, and reports the Unit when the per-Unit sum isn't zero (tested through a store seeded for the test)
-- [ ] Amounts use exact decimals; a test with fractional values (e.g. 0.1 + 0.2) balances exactly
-- [ ] `go test` runs the suite with no database, Kafka or network
+- [x] Opening the Omnibus Account with 100,000 USD leaves Street USD at +100,000 and Firm Capital at −100,000
+- [x] A second opening is refused and changes no balance
+- [x] A Journal Entry with one Posting is refused
+- [x] A Journal Entry whose Postings don't sum to zero in some Unit is refused, and the refusal names the Unit
+- [x] Balances are computed from Postings; no balance is stored
+- [x] The invariant check reports clean after opening, and reports the Unit when the per-Unit sum isn't zero (tested through a store seeded for the test)
+- [x] Amounts use exact decimals; a test with fractional values (e.g. 0.1 + 0.2) balances exactly
+- [x] `go test` runs the suite with no database, Kafka or network

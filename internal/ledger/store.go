@@ -2,9 +2,11 @@ package ledger
 
 import "fmt"
 
-// Store saves Journal Entries and hands their Postings back. It holds no
-// business rules and no balances; the Ledger derives everything from
-// Postings.
+// Store saves Journal Entries and hands their Postings back. It enforces the
+// integrity constraints: Append refuses an entry that fails ZeroSumCheck or
+// whose key is already used, and saves nothing when it refuses. It holds no
+// business rules and no balances; the Ledger decides what to post and derives
+// everything from Postings.
 type Store interface {
 	Append(entry JournalEntry) error
 	Postings() ([]Posting, error)
@@ -21,6 +23,11 @@ func NewMemoryStore() *MemoryStore {
 }
 
 func (s *MemoryStore) Append(entry JournalEntry) error {
+	if err := ZeroSumCheck(entry); err != nil {
+		return err
+	}
+
+	// An entry with no key is never a duplicate.
 	if entry.Key != (EntryKey{}) {
 		for _, e := range s.entries {
 			if e.Key == entry.Key {
@@ -28,6 +35,7 @@ func (s *MemoryStore) Append(entry JournalEntry) error {
 			}
 		}
 	}
+
 	// Copy the Postings so a caller changing its slice later can't change a
 	// stored entry.
 	postings := make([]Posting, len(entry.Postings))
@@ -44,7 +52,8 @@ func (s *MemoryStore) Postings() ([]Posting, error) {
 	return all, nil
 }
 
-// DuplicateEntryKeyError is returned when a duplicate entry key is found.
+// DuplicateEntryKeyError is returned when an entry's key is already used by
+// a stored Journal Entry.
 type DuplicateEntryKeyError struct {
 	Key EntryKey
 }

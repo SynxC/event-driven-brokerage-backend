@@ -1,6 +1,11 @@
 package ledger
 
-import "github.com/shopspring/decimal"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/shopspring/decimal"
+)
 
 // EntryKey makes a Journal Entry unique in the Store;
 // the zero value means the entry has no key.
@@ -33,4 +38,41 @@ func (p Posting) Unit() Unit {
 type JournalEntry struct {
 	Key      EntryKey
 	Postings []Posting
+}
+
+// ZeroSumCheck returns ErrTooFewPostings when the entry has fewer than two
+// Postings, and a *UnitSumNotZeroError when the Postings of some Unit don't
+// sum to zero (ADR 0002). It only inspects the entry; it saves nothing.
+func ZeroSumCheck(entry JournalEntry) error {
+	if len(entry.Postings) < 2 {
+		return ErrTooFewPostings
+	}
+
+	// Units can't be added together, so each gets its own running total.
+	totals := map[Unit]decimal.Decimal{}
+	for _, posting := range entry.Postings {
+		unit := posting.Unit()
+		totals[unit] = totals[unit].Add(posting.Amount)
+	}
+
+	for unit, total := range totals {
+		if !total.IsZero() {
+			return &UnitSumNotZeroError{Unit: unit}
+		}
+	}
+	return nil
+}
+
+// ErrTooFewPostings is returned when a Journal Entry has fewer than two
+// Postings.
+var ErrTooFewPostings = errors.New("ledger: fewer than two Postings in Journal Entry")
+
+// UnitSumNotZeroError is returned when a Journal Entry's Postings don't sum
+// to zero in Unit.
+type UnitSumNotZeroError struct {
+	Unit Unit
+}
+
+func (e *UnitSumNotZeroError) Error() string {
+	return fmt.Sprintf("ledger: %s does not sum to zero", e.Unit)
 }
