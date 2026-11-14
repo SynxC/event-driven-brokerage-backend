@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/shopspring/decimal"
@@ -13,6 +14,21 @@ func TestOpeningTheOmnibusAccountPostsStreetUSDAgainstFirmCapital(t *testing.T) 
 
 	if err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
 		t.Fatalf("OpenOmnibusAccount: %v", err)
+	}
+
+	assertBalance(t, l, ledger.Street("USD"), "100000")
+	assertBalance(t, l, ledger.FirmCapital(), "-100000")
+}
+
+func TestASecondOpeningIsRefusedAndChangesNoBalance(t *testing.T) {
+	l := ledger.New(ledger.NewMemoryStore())
+	if err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
+		t.Fatalf("first OpenOmnibusAccount: %v", err)
+	}
+
+	err := l.OpenOmnibusAccount(decimal.RequireFromString("50000"))
+	if !errors.Is(err, ledger.ErrOmnibusAccountAlreadyOpen) {
+		t.Fatalf("second OpenOmnibusAccount = %v, want ErrOmnibusAccountAlreadyOpen", err)
 	}
 
 	assertBalance(t, l, ledger.Street("USD"), "100000")

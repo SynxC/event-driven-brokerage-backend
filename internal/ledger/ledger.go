@@ -1,6 +1,10 @@
 package ledger
 
-import "github.com/shopspring/decimal"
+import (
+	"errors"
+
+	"github.com/shopspring/decimal"
+)
 
 type Ledger struct {
 	store Store
@@ -14,12 +18,18 @@ func New(store Store) *Ledger {
 // against Firm Capital −amount.
 func (l *Ledger) OpenOmnibusAccount(amount decimal.Decimal) error {
 	entry := JournalEntry{
+		Key: OpeningKey(),
 		Postings: []Posting{
 			{Account: Street(USD), Amount: amount},
 			{Account: FirmCapital(), Amount: amount.Neg()},
 		},
 	}
-	return l.store.Append(entry)
+	err := l.store.Append(entry)
+	var dupErr *DuplicateEntryKeyError
+	if errors.As(err, &dupErr) {
+		return ErrOmnibusAccountAlreadyOpen
+	}
+	return err
 }
 
 // Balance is the sum of the account's Postings. It is never stored.
@@ -36,3 +46,7 @@ func (l *Ledger) Balance(account Account) (decimal.Decimal, error) {
 	}
 	return sum, nil
 }
+
+// ErrOmnibusAccountAlreadyOpen is returned when trying to open
+// the Omnibus Account more than once.
+var ErrOmnibusAccountAlreadyOpen = errors.New("ledger: omnibus account already open")

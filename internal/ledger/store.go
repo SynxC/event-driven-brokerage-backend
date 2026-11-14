@@ -1,5 +1,7 @@
 package ledger
 
+import "fmt"
+
 // Store saves Journal Entries and hands their Postings back. It holds no
 // business rules and no balances; the Ledger derives everything from
 // Postings.
@@ -19,11 +21,18 @@ func NewMemoryStore() *MemoryStore {
 }
 
 func (s *MemoryStore) Append(entry JournalEntry) error {
+	if entry.Key != (EntryKey{}) {
+		for _, e := range s.entries {
+			if e.Key == entry.Key {
+				return &DuplicateEntryKeyError{Key: entry.Key}
+			}
+		}
+	}
 	// Copy the Postings so a caller changing its slice later can't change a
 	// stored entry.
 	postings := make([]Posting, len(entry.Postings))
 	copy(postings, entry.Postings)
-	s.entries = append(s.entries, JournalEntry{Postings: postings})
+	s.entries = append(s.entries, JournalEntry{Key: entry.Key, Postings: postings})
 	return nil
 }
 
@@ -33,4 +42,13 @@ func (s *MemoryStore) Postings() ([]Posting, error) {
 		all = append(all, entry.Postings...)
 	}
 	return all, nil
+}
+
+// DuplicateEntryKeyError is returned when a duplicate entry key is found.
+type DuplicateEntryKeyError struct {
+	Key EntryKey
+}
+
+func (e *DuplicateEntryKeyError) Error() string {
+	return fmt.Sprintf("ledger: duplicate entry key: %q", e.Key)
 }
