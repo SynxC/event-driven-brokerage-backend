@@ -1,15 +1,15 @@
 # Requirements Plan: Event-Driven Brokerage Backend (Alpaca Paper Trading)
 
-Oct 30, 2026 · @Jun · revised Nov 5, 2026 after design review (see `GLOSSARY.md` and `docs/adr/`)
+Oct 30, 2026 · @Jun · revised Nov 5, 2026 after design review (see `GLOSSARY.md` and `docs/adr/`) · scope reduced Nov 14, 2026 (see "Left out on purpose")
 
 ## Purpose and goals
 
-This project is an event-driven brokerage backend, built against Alpaca's paper-trading API, that proves production-style correctness skills for Alpaca's Platform, Core Ledger, Payments & Treasury and Trading engineering roles.
+This project is an event-driven brokerage backend, built against Alpaca's paper-trading API, that proves production-style correctness skills for ledger, payments and trading engineering roles, at Alpaca first and at exchanges and other fintech companies after it.
 
 It must demonstrate three outcomes:
 
 1. **Correctness under failure:** a ledger that stays balanced when events are duplicated, reordered or lost, with lost events detected by reconciliation and recovered by backfill.
-2. **Platform fluency:** Kafka eventing, OAuth 2.0 auth, Kubernetes deployment and observability, written mainly in Go.
+2. **Eventing fluency:** a transactional outbox, Kafka consumers and PostgreSQL, written in Go.
 3. **Domain fluency:** the order lifecycle, double-entry accounting and reconciliation against a real brokerage API.
 
 **Success measure:** a public repo, a design doc and a chaos-test writeup that a hiring manager can review in 10 minutes.
@@ -22,8 +22,7 @@ The project covers the order-to-ledger path end to end, and nothing that needs r
 
 - Order service, event backbone, double-entry ledger, reconciliation job
 - Broker Gateway with a Fake Broker (used by all tests) and an Alpaca adapter
-- Market data streaming (Should-have, cut first if time runs short)
-- OAuth 2.0 auth, observability, containerized deployment, automated tests
+- Structured logs, a few metrics, docker compose, automated tests
 
 **Out of scope**
 
@@ -33,12 +32,28 @@ The project covers the order-to-ledger path end to end, and nothing that needs r
 - Real Customer deposits and withdrawals (Customers are funded by an admin operation)
 - Live-account regulatory fees (SEC, TAF, CAT)
 
+**Left out on purpose**
+
+These were in the earlier plan. Each one is real production work, but none of them teaches the correctness concepts this project is for. The design doc says what each would add.
+
+| Left out | What the project does instead |
+| --- | --- |
+| OAuth 2.0 with Keycloak (was FR-18) | The Customer is named by an `X-Customer-ID` header, with no authentication |
+| Helm chart, kind cluster and in-cluster TLS (was FR-19) | docker compose only |
+| Standby outbox relay with a Postgres advisory lock | One relay process, restarted if it dies |
+| Dead-letter topic and replay tool (was FR-7) | A message the consumer can't process stops the consumer and is logged; C9 replays by resetting the consumer group |
+| Balance query with an as-of timestamp (was FR-12) | Current balances only |
+| Proposed adjusting entries (was FR-15) | Reconciliation reports drift and stops there |
+| Market data streaming (was FR-16 and FR-17) | Nothing; it fits a separate project better |
+| k6 load test and latency targets (was NFR-5) | No performance claim |
+| Grafana dashboard | Metrics are exposed and read directly |
+
 **Constraints**
 
 - Alpaca paper-trading environment only; API keys come from environment variables and are never committed
 - Alpaca's Trading API allows about 200 requests per minute per account; anything heavier runs against the Fake Broker
-- Solo build, about 6 weeks part-time
-- Free or local tooling only (kind, Docker, Redpanda or Kafka, PostgreSQL, Keycloak)
+- Solo build, part-time
+- Free or local tooling only (Docker, Redpanda or Kafka, PostgreSQL)
 
 **Assumptions**
 
@@ -49,35 +64,28 @@ The project covers the order-to-ledger path end to end, and nothing that needs r
 
 ## Functional requirements
 
-There are 21 requirements across seven areas; 15 are Must-have and form the MVP.
+There are 14 requirements across five areas, and all of them are Must-have. IDs keep their original numbers, so the gaps are the requirements that were left out.
 
 | ID | Area | Requirement | Priority |
 | --- | --- | --- | --- |
-| FR-1 | Orders | REST API (OpenAPI 3.0) to create, get and cancel orders | Must |
+| FR-1 | Orders | REST API (OpenAPI 3.0) to create, get and cancel orders; the Customer is named by the `X-Customer-ID` header | Must |
 | FR-2 | Orders | Idempotency-Key header, scoped per Customer: the same key returns the original result and never creates a second order; a request still in flight returns 409; the same key with a different body returns 422; keys are kept for 24 hours | Must |
 | FR-3 | Orders | Forward orders through the Broker Gateway with timeout, retry and backoff (including 429s); the Client Order ID is derived from the Customer and Idempotency-Key; an ambiguous outcome sets UNKNOWN, resolved by looking up the Client Order ID with backoff for about 30 s and, if still not found, resubmitting with the same Client Order ID; an order is never marked REJECTED on a guess | Must |
 | FR-4 | Orders | Order Status (UNKNOWN, NEW, ACCEPTED, PARTIALLY\_FILLED, FILLED, CANCELED, REJECTED, EXPIRED) is derived from recorded facts and only moves forward; a late event is recorded but never moves Status backward (ADR 0004) | Must |
-| FR-5 | Events | Transactional outbox: the state change and its event commit in one DB transaction; a single active relay, holding a Postgres advisory lock with a standby ready to take over, publishes to Kafka | Must |
+| FR-5 | Events | Transactional outbox: the state change and its event commit in one DB transaction; a single relay process publishes unpublished rows to Kafka in order and picks up where it left off after a restart | Must |
 | FR-6 | Events | Versioned event schemas, keyed by Customer ID so each Customer's events stay ordered | Must |
-| FR-7 | Events | Dead-letter topic and a replay tool for a topic or offset range | Should |
 | FR-8 | Ledger | Double-entry journal: each Journal Entry has at least 2 Postings with signed amounts, and Postings sum to zero in every Unit; shares move against a Street Account (ADR 0002) | Must |
 | FR-9 | Ledger | Journal Entries are immutable; corrections are made with Reversing Entries | Must |
 | FR-10 | Ledger | Each Fill is posted exactly once, keyed by its Fill Identity (Order plus cumulative filled quantity) under a unique constraint; the consumer commits its Kafka offset only after the DB commit; replaying any event range gives identical balances (ADR 0003) | Must |
 | FR-11 | Ledger | Post every new Fill whatever the Order Status, including partial Fills, Fees and out-of-order Fills; Fills beyond the Order quantity are posted and raise an alert | Must |
-| FR-12 | Ledger | Balance and position query API with an as-of timestamp | Should |
 | FR-13 | Reconciliation | Scheduled job compares each Street Account with the Omnibus Account at Alpaca: cash, and position quantity per symbol | Must |
 | FR-14 | Reconciliation | Report drift per Unit (expected, actual, difference) as a metric and a structured log, only when the identical difference persists across consecutive runs | Must |
-| FR-15 | Reconciliation | Propose adjusting entries for review; never post them automatically | Could |
-| FR-16 | Market data | Consume Alpaca's WebSocket trade and quote stream for chosen symbols and publish to Kafka, reconnecting with backoff | Should |
-| FR-17 | Market data | Measure ingest-to-publish latency per message | Could |
-| FR-18 | Auth | OAuth 2.0 via Keycloak with JWT validation and scopes (orders:read, orders:write, ledger:read) | Must |
-| FR-19 | Deploy | Docker images, a Helm chart and a kind cluster; docker compose for local development | Should |
 | FR-20 | Fills | Ingest Fills from Alpaca's `trade_updates` stream; after every reconnect and on a timer, backfill missed Fills from the REST FILL activities | Must |
 | FR-21 | Ledger | Opening entry for the Omnibus Account's starting cash against Firm Capital; an admin-only Customer Funding operation that is refused if it would allocate more than Firm Capital holds | Must |
 
 ## Non-functional requirements
 
-Correctness comes first; performance targets are modest and exist so that results can be measured and published.
+Correctness comes first, and the project makes no performance claim.
 
 | ID | Category | Requirement | How it is verified |
 | --- | --- | --- | --- |
@@ -85,25 +93,21 @@ Correctness comes first; performance targets are modest and exist so that result
 | NFR-2 | Delivery | At-least-once delivery at every boundary, with idempotent receivers; no reliance on exactly-once | Duplicate-injection tests |
 | NFR-3 | Ordering | Per-Customer ordering via the Kafka partition key and a single active relay; out-of-order Fills must still converge to the right balance | Reordering tests |
 | NFR-4 | Recovery | Any consumer or the relay can be killed and restarted without losing or double-counting events | Crash tests |
-| NFR-5 | Performance | Order API p99 under 200 ms at 100 requests per second against the Fake Broker; ledger consumer lag under 1 s at that rate | k6 load test, Prometheus |
-| NFR-6 | Observability | Metrics (request rate, errors, latency, consumer lag, reconciliation drift), structured logs with correlation IDs | Grafana dashboard |
-| NFR-7 | Security | No secrets in the repo; least-privilege scopes (Must). TLS between services in the cluster (Should) | Secret scan in CI, config review |
+| NFR-6 | Observability | Structured logs with correlation IDs; two metrics exposed for scraping: ledger consumer lag and reconciliation drift | Chaos tests read the metrics and logs |
+| NFR-7 | Security | No secrets in the repo | Secret scan in CI |
 | NFR-8 | Testability | At least 80% line coverage on the ledger and Order Status derivation; integration tests run against real Postgres and Kafka containers | CI coverage report |
-| NFR-9 | Reproducibility | One command starts the full stack locally | README walkthrough on a clean machine |
-
-The latency and throughput targets in NFR-5 are starting assumptions; adjust them after the first load test.
+| NFR-9 | Reproducibility | One docker compose command starts the full stack locally | README walkthrough on a clean machine |
 
 ## Architecture overview
 
 ```mermaid
 flowchart LR
     client["Client (CLI / curl)"]
-    keycloak["Keycloak (OAuth 2.0)"]
 
     subgraph ordersvc["Order service"]
         api["Order API"]
         fills["Fill ingestion<br/>stream + backfill"]
-        relay["Outbox relay<br/>active + standby"]
+        relay["Outbox relay"]
     end
 
     orderdb[("Order DB<br/>orders, idempotency_keys, outbox")]
@@ -117,11 +121,9 @@ flowchart LR
     ledger["Ledger consumer"]
     ledgerdb[("Ledger DB<br/>ledger_accounts, journal_entries, postings")]
     recon["Reconciliation job"]
-    market["Market data ingestor<br/>(Should)"]
-    obs["Prometheus + Grafana"]
+    obs["Logs + metrics"]
 
-    client -->|"request + JWT"| api
-    api -.->|"validate token"| keycloak
+    client -->|"request + X-Customer-ID"| api
     api -->|"Order + outbox row, one transaction"| orderdb
     api -->|"submit / cancel / look up by Client Order ID"| broker
     broker -->|"Fills"| fills
@@ -133,7 +135,6 @@ flowchart LR
     recon -->|"Street Account balances"| ledgerdb
     recon -->|"cash + positions"| broker
     recon -->|"drift metric + log"| obs
-    market -.->|"trades + quotes"| kafka
 ```
 
 An Order and its event commit together in the order database; the relay publishes the event to Kafka. Fills arrive from the Broker Gateway (the stream, plus backfill), the ledger consumer turns each new Fill into a balanced Journal Entry, and reconciliation checks the Street Accounts against the Omnibus Account at Alpaca.
@@ -144,7 +145,7 @@ An Order and its event commit together in the order database; the relay publishe
 | --- | --- | --- |
 | Account model | One Omnibus Account at Alpaca; Customers exist only in our ledger (ADR 0001) | Paper trading has no sub-accounts; the Broker API sandbox adds setup and its eligibility is unclear |
 | Delivery semantics | At-least-once delivery plus idempotent receivers | Exactly-once does not extend to an external database, so idempotent writes are needed either way |
-| Event publishing | Transactional outbox, single active relay with a standby | Avoids the dual-write problem; one relay keeps each Customer's events in order |
+| Event publishing | Transactional outbox, one relay process | Avoids the dual-write problem; one relay keeps each Customer's events in order. A standby under a Postgres advisory lock would remove the restart delay; the design doc covers it |
 | Partition key | customer\_id | Keeps one Customer's events in order while spreading load across Customers |
 | Ledger design | Signed Postings balanced per Unit, immutable Journal Entries, Reversing Entries for corrections (ADR 0002) | Auditable, puts share quantities under the zero-sum check, and any balance can be rebuilt by replaying entries |
 | Fill dedupe | Fill Identity = Order plus cumulative filled quantity (ADR 0003) | The stream and the REST backfill share no documented ID |
@@ -191,10 +192,10 @@ Each scenario below becomes an automated test, and the results become the chaos-
 | C1 | Duplicate events | Publish the same Fill event 3 times | Exactly one Journal Entry; balances unchanged after the first |
 | C2 | Out-of-order events | Deliver Fill 2 before Fill 1, and a cancel before its accept | Balances and Order Status converge to the same result as in-order delivery |
 | C3 | Consumer crash | Kill the ledger consumer after the DB commit but before the offset commit, then restart | No lost or double-counted events; lag drains to 0 |
-| C4 | Outbox relay crash | Kill the active relay after commit but before publish | The standby takes over and publishes the event; no event lost |
+| C4 | Outbox relay crash | Kill the relay after commit but before publish, then restart it | The restarted relay publishes the event; no event lost, and a re-published event is deduplicated by the consumer |
 | C5 | Upstream timeout | Broker call times out after the order was actually accepted | Order marked UNKNOWN, then resolved by Client Order ID; no duplicate order |
 | C6 | Partial fills | Three partial Fills summing to the order quantity | Position and cash match the sum of Fills; Order ends FILLED |
-| C7 | Broker restart | Stop Kafka for 60 s during load | Producers retry; no data loss; service recovers without manual action |
+| C7 | Kafka outage | Stop Kafka for 60 s while orders are being submitted | Orders still commit with their outbox rows; the relay retries and publishes them once Kafka is back; no data loss or manual action |
 | C8 | Drift injection | Post a balanced but wrong Journal Entry against a Street Account | Reconciliation reports the exact Unit and difference after two consecutive runs |
 | C9 | Replay | Reset the consumer group and replay all events | Final balances are identical to the original run |
 | C10 | Lost Fill | Drop a Fill during a stream disconnect | Reconciliation reports the drift; backfill posts the missing Fill and drift returns to zero |
@@ -211,21 +212,20 @@ A milestone is done only when its criteria pass in CI, not when the code merely 
 | M2: Order service | FR-1 to FR-4 pass against the Fake Broker; the same Idempotency-Key twice yields one order; C5 passes |
 | M3: Events | FR-5, FR-6 and FR-20 pass; C3, C4, C7 and C9 pass; events for one Customer always land on one partition in order |
 | M4: Reconciliation and Alpaca adapter | FR-13 and FR-14 pass; C8 and C10 are detected with the correct Unit and amount; the Alpaca adapter passes a smoke test on paper |
-| M5: Auth and deploy | FR-18 passes (a call without a valid scope returns 401 or 403); the full stack starts with one command (NFR-9); Helm, kind and in-cluster TLS if time allows |
-| M6: Proof | k6 results published against NFR-5; all chaos scenarios (C1 to C10) written up; README and design doc complete |
+| M5: Proof | The full stack starts with one command (NFR-9); all chaos scenarios (C1 to C10) written up; README and design doc complete |
 
 **Project-level definition of done**
 
-- All 15 Must requirements pass automated tests in CI
+- All 14 requirements pass automated tests in CI
 - Public repo with a clean commit history, no secrets, and a passing build badge
-- Design doc covering the decisions in the architecture section, including the watermark alternative to persistence-based drift detection
+- Design doc covering the decisions in the architecture section, the watermark alternative to persistence-based drift detection, and what each item under "Left out on purpose" would add in production
 - Chaos-test writeup with real results
 
 ## Timeline, risks and mitigations
 
 ```mermaid
 gantt
-    title Six-week plan (part-time)
+    title Five-milestone plan (part-time)
     dateFormat YYYY-MM-DD
     axisFormat %b %d
     section Build
@@ -233,25 +233,22 @@ gantt
     M2 Order service                        :m2, after m1, 7d
     M3 Events + Fill ingestion              :m3, after m2, 7d
     M4 Reconciliation + Alpaca adapter      :m4, after m3, 7d
-    M5 Auth + deploy                        :m5, after m4, 7d
-    MVP gate - all Must requirements pass   :milestone, mvp, after m5, 0d
-    M6 Proof - k6, chaos writeup, docs      :m6, after m5, 7d
-    section Stretch
-    Market data streaming - cut first       :stretch, after m6, 7d
+    MVP gate - all requirements pass        :milestone, mvp, after m4, 0d
+    M5 Proof - compose, chaos writeup, docs :m5, after m4, 7d
 ```
 
-The plan runs about 6 weeks part-time, one milestone a week in the order above: the ledger and Fake Broker come first because everything else needs Fills on demand, and Alpaca is not called until week 4 apart from recording fixtures in week 1. If you fall behind, cut the market data stretch, FR-19 and in-cluster TLS first; the ledger, chaos tests and reconciliation are what the project is for and are never cut.
+The plan has five milestones in the order above: the ledger and Fake Broker come first because everything else needs Fills on demand, and Alpaca is not called until M4 apart from recording fixtures in M1. The chart shows one week per milestone, which M1 has already shown to be too short in learning mode; re-date it once M1 is done. Nothing left in the plan is optional: the ledger, chaos tests and reconciliation are what the project is for.
 
 **Risks**
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
-| Scope creep into extra features (margin, options, UI) | High | High | Out-of-scope list is fixed; new ideas go to a backlog until M6 is done |
-| Fake Broker diverges from real Alpaca behavior | Medium | High | Record real paper messages as fixtures in week 1 and check the Fake Broker against them; smoke-test the adapter in week 4 |
+| Scope creep into extra features (margin, options, UI, or anything under "Left out on purpose") | High | High | Both lists are fixed; new ideas go to a backlog until M5 is done |
+| Fake Broker diverges from real Alpaca behavior | Medium | High | Record real paper messages as fixtures in M1 and check the Fake Broker against them; smoke-test the adapter in M4 |
 | Alpaca paper API rate limits or downtime slow testing | Medium | Medium | All chaos and load tests run against the Fake Broker; only smoke-test the live API |
 | Go learning curve slows the first milestones | Medium | Medium | Keep services small and idiomatic; fall back to Java for one component if it is blocking |
-| Out-of-order Fills are harder than expected | Medium | High | Built in week 1 with C2 written first; Order Status is derived from facts (ADR 0004) |
-| Local Kafka or Keycloak setup eats days | Medium | Low | Start from a docker compose file early; use Redpanda; time-box setup to one day |
+| Out-of-order Fills are harder than expected | Medium | High | Built in M1 with C2 written first; Order Status is derived from facts (ADR 0004) |
+| Local Kafka setup eats days | Medium | Low | Start from a docker compose file early; use Redpanda; time-box setup to one day |
 | Project stalls after the first weeks | Medium | High | Work in the weekly milestones above and push to the public repo after each one |
 
 ## Portfolio deliverables
@@ -259,9 +256,8 @@ The plan runs about 6 weeks part-time, one milestone a week in the order above: 
 The code is only half the value; these artifacts are what a hiring manager will actually read.
 
 - **README:** problem, architecture diagram, one-command quickstart, and a table of requirements against test results
-- **Design doc:** key decisions with trade-offs, including at-least-once plus idempotency versus exactly-once, outbox versus dual writes, the single active relay, partition key choice, the omnibus model, Fill Identity, how out-of-order events are handled, and persistence versus watermark reconciliation
+- **Design doc:** key decisions with trade-offs, including at-least-once plus idempotency versus exactly-once, outbox versus dual writes, one relay versus an active relay with a standby, partition key choice, the omnibus model, Fill Identity, how out-of-order events are handled, persistence versus watermark reconciliation, and what was left out and why
 - **Chaos-test writeup:** the C1 to C10 results, including any bugs found and fixed
-- **k6 report:** before and after numbers for NFR-5, with the test script committed
 - **CI pipeline:** build, unit and integration tests, coverage, and a secret scan on every push
 
 **Interview talking points**

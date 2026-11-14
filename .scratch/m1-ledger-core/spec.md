@@ -126,7 +126,7 @@ Duplicate (C1), out-of-order (C2, Fill half) and partial-Fill (C6) scenarios pas
 - The order service, Idempotency-Key, Order Status and the cancel-before-accept half of C2 (M2)
 - Broker Gateway submit, cancel and lookup; the Alpaca stream connection, REST calls and backfill (M4)
 - Reconciliation (M4)
-- The balance-as-of query (FR-12, Should)
+- The balance-as-of query (dropped from the project; see "Left out on purpose" in the requirements)
 - Metrics, logs and alerts for anomalies; M1 returns warnings only
 - Live-account regulatory fees; real Customer deposits and withdrawals
 
