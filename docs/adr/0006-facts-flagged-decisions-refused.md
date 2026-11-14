@@ -1,0 +1,7 @@
+# Facts are flagged, decisions are refused: Fills are always recorded, Customer Funding takes a lock on Firm Capital
+
+A Fill reports something that has already happened at the Broker. If we refused a Fill, the ledger would be presenting false information. A Customer Funding request is different because it's something we decide, and it's free to reject. So Fills are always recorded, and flagged when something looks wrong, while Customer Funding is refused when it would take Firm Capital above zero.
+
+Two funding requests at the same moment can both read the same balance before either one writes, so both pass the check. To stop this, Customer Funding first locks Firm Capital, in the same transaction as the read and the write. Waiting in a queue is acceptable because funding happens rarely. We didn't let the database detect the clash and abort one request, because every caller would need retry code and the protection would be hidden in a transaction setting. We didn't use a stored balance because balances are computed from Postings, and we didn't use a single worker because it breaks when two copies of the service run. The cost today is that the Store needs a method that runs the read, the check and the write as one uninterrupted step.
+
+A Reversing Entry is also our own decision, so a reversal that would take Firm Capital above zero is refused, under the same lock. A Customer's cash can't have the same guarantee because Fills also move it, and those are never refused. So when a Customer's cash is overdrawn, the Ledger flags it instead of refusing.
