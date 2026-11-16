@@ -16,6 +16,25 @@ const (
 	Sell Side = "sell"
 )
 
+// WarningKind says which situation a Warning reports. Each kind sets only
+// the Warning fields that name its subject and leaves the rest empty.
+type WarningKind string
+
+const (
+	// Overfill means the Order's cumulative filled quantity is above the
+	// Order quantity. It sets OrderID.
+	Overfill WarningKind = "overfill"
+	// NegativePosition means the Customer is left holding fewer than zero
+	// shares of the symbol. It sets Customer and Symbol.
+	NegativePosition WarningKind = "negative_position"
+	// OverdrawnCash means the Customer is left with less than zero cash.
+	// It sets Customer.
+	OverdrawnCash WarningKind = "overdrawn_cash"
+	// NegativeFee means the Broker paid the Customer a rebate instead of
+	// charging a Fee. It sets OrderID.
+	NegativeFee WarningKind = "negative_fee"
+)
+
 // Fill is one execution of part or all of an Order at the Broker, as the
 // Ledger receives it.
 type Fill struct {
@@ -57,9 +76,14 @@ var ErrMalformedFill = errors.New("ledger: malformed fill")
 // only when posting it would produce wrong or impossible Postings: a Side
 // that is neither Buy nor Sell, a quantity or price that isn't positive, or
 // no Customer or symbol (ADR 0006).
-func (l *Ledger) PostFill(fill Fill) error {
+//
+// Anything else that shouldn't happen is posted and reported as a Warning:
+// an overfill, a negative Fee, a negative position or overdrawn cash. One
+// Fill can return several, in no particular order. A non-nil error always
+// means the Fill was not posted, and then no Warnings are returned.
+func (l *Ledger) PostFill(fill Fill) ([]Warning, error) {
 	if !fill.Quantity.IsPositive() || !fill.Price.IsPositive() || fill.Customer == "" || fill.Symbol == "" {
-		return ErrMalformedFill
+		return []Warning{}, ErrMalformedFill
 	}
 
 	// quantity is the amount for the Customer's position and cash is the
@@ -77,7 +101,7 @@ func (l *Ledger) PostFill(fill Fill) error {
 	case Sell == fill.Side:
 		// The amounts above already have a sell's signs.
 	default:
-		return ErrMalformedFill
+		return []Warning{}, ErrMalformedFill
 	}
 
 	entry := JournalEntry{
@@ -95,7 +119,85 @@ func (l *Ledger) PostFill(fill Fill) error {
 		entry.Postings = append(entry.Postings, Posting{Account: CustomerCash(fill.Customer), Amount: fill.Fee}, Posting{Account: Street(USD), Amount: fill.Fee.Neg()})
 	}
 
-	return l.store.Atomically(func(tx Tx) error {
-		return tx.Append(entry)
+	// These two need only the Fill itself. They are returned only if the
+	// append below succeeds.
+	warn := []Warning{}
+	if fill.Fee.IsNegative() {
+		warn = append(warn, Warning{
+			Kind:    NegativeFee,
+			OrderID: fill.OrderID,
+		})
+	}
+
+	if fill.CumulativeQty.GreaterThan(fill.OrderQty) {
+		warn = append(warn, Warning{
+			Kind:    Overfill,
+			OrderID: fill.OrderID,
+		})
+	}
+
+	err := l.store.Atomically(func(tx Tx) error {
+		err := tx.Append(entry)
+		if err != nil {
+			return err
+		}
+
+		// The balances are read after the append and in the same step, so
+		// they already include this Fill and no other Fill can land in
+		// between. A failed read returns its error, which undoes the append.
+		postings, err := tx.Postings()
+		if err != nil {
+			return err
+		}
+
+		// A Customer's holdings are negative balances, so above zero means
+		// the Customer holds less than nothing. Exactly zero is fine.
+		position := sumAccount(CustomerPosition(fill.Customer, fill.Symbol), postings)
+
+		if position.IsPositive() {
+			warn = append(warn, Warning{
+				Kind:     NegativePosition,
+				Customer: fill.Customer,
+				Symbol:   fill.Symbol,
+			})
+		}
+
+		cashBalance := sumAccount(CustomerCash(fill.Customer), postings)
+
+		if cashBalance.IsPositive() {
+			warn = append(warn, Warning{
+				Kind:     OverdrawnCash,
+				Customer: fill.Customer,
+			})
+		}
+
+		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	return warn, nil
+}
+
+// Warning reports something that shouldn't happen but was posted anyway,
+// because a Fill is a fact and is never refused for it (ADR 0006). Which
+// of Customer, OrderID and Symbol are set depends on Kind. Warnings can be
+// compared with ==.
+type Warning struct {
+	Kind     WarningKind
+	Customer string
+	OrderID  string
+	Symbol   Unit
+}
+
+// sumAccount is the account's balance within the given Postings.
+func sumAccount(account Account, postings []Posting) decimal.Decimal {
+	sum := decimal.Zero
+	for _, posting := range postings {
+		if posting.Account == account {
+			sum = sum.Add(posting.Amount)
+		}
+	}
+	return sum
 }

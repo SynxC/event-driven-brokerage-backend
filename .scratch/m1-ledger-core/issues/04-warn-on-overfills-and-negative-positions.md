@@ -14,10 +14,10 @@ The invariant check also reports any Customer position below zero shares and any
 
 **Builder:** the developer (learning mode); an agent may review.
 
-- [ ] A Fill taking cumulative quantity to 11 on a 10-share Order is posted, and the post returns an overfill warning naming the Order
-- [ ] A sell of more shares than the Customer holds is posted, and returns a negative-position warning naming the Customer and symbol
-- [ ] After that sell, the invariant check reports the negative position while the per-Unit sums remain zero
-- [ ] A buy that costs more than the Customer's cash is posted, and returns an overdrawn-cash warning naming the Customer
-- [ ] After that buy, the invariant check reports the overdrawn cash while the per-Unit sums remain zero
-- [ ] A Fill with a Fee of −0.01 is posted, and returns a negative-Fee warning naming the Order
-- [ ] Ordinary Fills return no warnings
+- [x] A Fill taking cumulative quantity to 11 on a 10-share Order is posted, and the post returns an overfill warning naming the Order
+- [x] A sell of more shares than the Customer holds is posted, and returns a negative-position warning naming the Customer and symbol
+- [x] After that sell, the invariant check reports the negative position while the per-Unit sums remain zero
+- [x] A buy that costs more than the Customer's cash is posted, and returns an overdrawn-cash warning naming the Customer
+- [x] After that buy, the invariant check reports the overdrawn cash while the per-Unit sums remain zero
+- [x] A Fill with a Fee of −0.01 is posted, and returns a negative-Fee warning naming the Order
+- [x] Ordinary Fills return no warnings

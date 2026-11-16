@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 
@@ -46,13 +47,7 @@ func (l *Ledger) Balance(account Account) (decimal.Decimal, error) {
 	if err != nil {
 		return decimal.Zero, err
 	}
-	sum := decimal.Zero
-	for _, posting := range postings {
-		if posting.Account == account {
-			sum = sum.Add(posting.Amount)
-		}
-	}
-	return sum, nil
+	return sumAccount(account, postings), nil
 }
 
 // ErrFundingAmountNotPositive is returned when funding a Customer with a
@@ -88,12 +83,7 @@ func (l *Ledger) FundCustomer(customer string, amount decimal.Decimal) error {
 
 		// Firm Capital's balance must come from tx, not l.Balance, so that
 		// no other funding can land between this read and the append.
-		sum := decimal.Zero
-		for _, posting := range postings {
-			if posting.Account == FirmCapital() {
-				sum = sum.Add(posting.Amount)
-			}
-		}
+		sum := sumAccount(FirmCapital(), postings)
 
 		// Firm Capital is negative while there is cash left to allocate.
 		// Reaching exactly zero allocates the last of it and is allowed;
@@ -112,17 +102,25 @@ type InvariantReport struct {
 	// UnbalancedUnits lists every Unit whose Postings don't sum to zero,
 	// in sorted order.
 	UnbalancedUnits []Unit
+	// NegativePositions lists every Customer position Ledger Account left
+	// holding fewer than zero shares, sorted by Customer, then symbol.
+	NegativePositions []Account
+	// OverdrawnCash lists every Customer cash Ledger Account left with
+	// less than zero cash, sorted by Customer.
+	OverdrawnCash []Account
 }
 
 // Clean reports whether the check found nothing wrong. It is computed from
 // the findings, never stored, so it can't disagree with them.
 func (r InvariantReport) Clean() bool {
-	return len(r.UnbalancedUnits) == 0
+	return len(r.UnbalancedUnits) == 0 && len(r.NegativePositions) == 0 && len(r.OverdrawnCash) == 0
 }
 
 // CheckInvariants audits everything stored: every Unit's Postings must sum
-// to zero (NFR-1). A finding is not an error; the error return means the
-// Store couldn't be read.
+// to zero, and no Customer may hold fewer than zero shares or less than
+// zero cash (NFR-1). It reports the Ledger as it stands now, so a position
+// or cash balance that has since recovered is not reported. A finding is
+// not an error; the error return means the Store couldn't be read.
 func (l *Ledger) CheckInvariants() (InvariantReport, error) {
 	postings, err := l.store.Postings()
 	if err != nil {
@@ -131,9 +129,14 @@ func (l *Ledger) CheckInvariants() (InvariantReport, error) {
 
 	// Units can't be added together, so each gets its own running total.
 	totals := map[Unit]decimal.Decimal{}
+	// Each Ledger Account's balance, built in the same pass.
+	accounts := map[Account]decimal.Decimal{}
 	for _, posting := range postings {
 		unit := posting.Unit()
 		totals[unit] = totals[unit].Add(posting.Amount)
+
+		account := posting.Account
+		accounts[account] = accounts[account].Add(posting.Amount)
 	}
 
 	var unbalanced []Unit
@@ -142,7 +145,38 @@ func (l *Ledger) CheckInvariants() (InvariantReport, error) {
 			unbalanced = append(unbalanced, unit)
 		}
 	}
+
+	// A Customer's holdings are negative balances, so above zero is the
+	// wrong side. Fills are never refused, so these can't be prevented,
+	// only reported (ADR 0006).
+	var negativePositions, overdrawnCash []Account
+	for account, sum := range accounts {
+		if account.Kind == KindCustomerPosition && sum.IsPositive() {
+			negativePositions = append(negativePositions, account)
+		}
+
+		if account.Kind == KindCustomerCash && sum.IsPositive() {
+			overdrawnCash = append(overdrawnCash, account)
+		}
+	}
+
 	// Maps iterate in random order; sorting keeps the report stable.
 	slices.Sort(unbalanced)
-	return InvariantReport{UnbalancedUnits: unbalanced}, nil
+	slices.SortFunc(negativePositions, compareAccounts)
+	slices.SortFunc(overdrawnCash, compareAccounts)
+	return InvariantReport{
+		UnbalancedUnits:   unbalanced,
+		NegativePositions: negativePositions,
+		OverdrawnCash:     overdrawnCash,
+	}, nil
+}
+
+// compareAccounts orders Ledger Accounts by Owner, then by Unit, for
+// slices.SortFunc. It ignores Kind, so it gives a fixed order only among
+// accounts of one Kind.
+func compareAccounts(a, b Account) int {
+	if c := cmp.Compare(a.Owner, b.Owner); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Unit, b.Unit)
 }

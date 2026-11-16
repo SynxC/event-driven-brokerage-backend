@@ -13,7 +13,7 @@ import (
 func TestWorkedExampleABuyOf10AAPLAt100WithA1CentFee(t *testing.T) {
 	l := fundedLedger(t)
 
-	if err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0.01")); err != nil {
+	if _, err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0.01")); err != nil {
 		t.Fatalf("PostFill: %v", err)
 	}
 
@@ -28,12 +28,12 @@ func TestWorkedExampleABuyOf10AAPLAt100WithA1CentFee(t *testing.T) {
 func TestASellWithNoFeePostsTheReverseOfABuyAndNoFeePostings(t *testing.T) {
 	store := ledger.NewMemoryStore()
 	l := fundedLedgerOn(t, store)
-	if err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0")); err != nil {
+	if _, err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0")); err != nil {
 		t.Fatalf("PostFill(buy): %v", err)
 	}
 	before := countPostings(t, store)
 
-	if err := l.PostFill(aaplFill("order-2", ledger.Sell, "4", "110.00", "0")); err != nil {
+	if _, err := l.PostFill(aaplFill("order-2", ledger.Sell, "4", "110.00", "0")); err != nil {
 		t.Fatalf("PostFill(sell): %v", err)
 	}
 
@@ -50,11 +50,11 @@ func TestASellWithNoFeePostsTheReverseOfABuyAndNoFeePostings(t *testing.T) {
 
 func TestASellWithAFeeChargesTheFeeToCustomerCashAgainstStreetUSD(t *testing.T) {
 	l := fundedLedger(t)
-	if err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0")); err != nil {
+	if _, err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0")); err != nil {
 		t.Fatalf("PostFill(buy): %v", err)
 	}
 
-	if err := l.PostFill(aaplFill("order-2", ledger.Sell, "4", "110.00", "0.02")); err != nil {
+	if _, err := l.PostFill(aaplFill("order-2", ledger.Sell, "4", "110.00", "0.02")); err != nil {
 		t.Fatalf("PostFill(sell): %v", err)
 	}
 
@@ -74,7 +74,7 @@ func TestFractionalShareQuantitiesPostExactly(t *testing.T) {
 	second.CumulativeQty = decimal.RequireFromString("0.3")
 	second.OrderQty = decimal.RequireFromString("0.3")
 	for _, fill := range []ledger.Fill{first, second} {
-		if err := l.PostFill(fill); err != nil {
+		if _, err := l.PostFill(fill); err != nil {
 			t.Fatalf("PostFill: %v", err)
 		}
 	}
@@ -90,7 +90,7 @@ func TestAllPostingsForOneFillLandInASingleJournalEntry(t *testing.T) {
 	l := fundedLedgerOn(t, store)
 	store.appends = 0
 
-	if err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0.01")); err != nil {
+	if _, err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0.01")); err != nil {
 		t.Fatalf("PostFill: %v", err)
 	}
 
@@ -104,7 +104,7 @@ func TestAZeroFeeAddsNoPostings(t *testing.T) {
 	l := fundedLedgerOn(t, store)
 	before := countPostings(t, store)
 
-	if err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0")); err != nil {
+	if _, err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "0")); err != nil {
 		t.Fatalf("PostFill: %v", err)
 	}
 
@@ -128,7 +128,7 @@ func TestEachCustomerGetsTheirOwnPositionAccountPerSymbolWithNoSetupStep(t *test
 		meiFill,
 		msftFill,
 	} {
-		if err := l.PostFill(fill); err != nil {
+		if _, err := l.PostFill(fill); err != nil {
 			t.Fatalf("PostFill: %v", err)
 		}
 	}
@@ -149,7 +149,7 @@ func TestTheInvariantCheckIsCleanAfterEveryFill(t *testing.T) {
 		aaplFill("order-3", ledger.Sell, "4", "110.00", "0.02"),
 		aaplFill("order-4", ledger.Sell, "6.5", "99.50", "0"),
 	} {
-		if err := l.PostFill(fill); err != nil {
+		if _, err := l.PostFill(fill); err != nil {
 			t.Fatalf("PostFill(%s): %v", fill.OrderID, err)
 		}
 		assertInvariantsClean(t, l)
@@ -161,7 +161,7 @@ func TestANegativeFeeIsPostedAsARebateToTheCustomer(t *testing.T) {
 
 	// A rebate could really happen at the Broker, so it is a fact to
 	// record, not a malformed Fill (ADR 0006).
-	if err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "-0.01")); err != nil {
+	if _, err := l.PostFill(aaplFill("order-1", ledger.Buy, "10", "100.00", "-0.01")); err != nil {
 		t.Fatalf("PostFill: %v", err)
 	}
 
@@ -176,7 +176,7 @@ func TestAFillWithNoTimeOrExecutionIDIsPosted(t *testing.T) {
 	fill.OccurredAt = time.Time{}
 	fill.ExecutionID = ""
 
-	if err := l.PostFill(fill); err != nil {
+	if _, err := l.PostFill(fill); err != nil {
 		t.Fatalf("PostFill: %v", err)
 	}
 
@@ -202,7 +202,7 @@ func TestAMalformedFillIsRefusedAndChangesNoBalance(t *testing.T) {
 			fill := aaplFill("order-1", ledger.Buy, "10", "100.00", "0.01")
 			breakFill(&fill)
 
-			err := l.PostFill(fill)
+			_, err := l.PostFill(fill)
 			if !errors.Is(err, ledger.ErrMalformedFill) {
 				t.Fatalf("PostFill = %v, want ErrMalformedFill", err)
 			}
