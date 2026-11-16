@@ -1,6 +1,6 @@
 # 05: Deduplicate Fills by Fill Identity
 
-**What to build:** each Fill is posted at most once, identified by its Fill Identity: the Order ID plus the Order's cumulative filled quantity after the Fill (ADR 0003).
+**What to build:** each Fill is posted at most once, identified by its Fill Identity: the Broker Order ID plus the Order's cumulative filled quantity after the Fill (ADR 0003).
 - **Same identity, same content:** skipped without error, and no balance changes.
 - **Same identity, different quantity, price or Fee:** refused and reported as a conflict.
 

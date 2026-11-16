@@ -86,8 +86,8 @@ Duplicate (C1), out-of-order (C2, Fill half) and partial-Fill (C6) scenarios pas
   - when f is not zero, Customer cash +f and Street USD −f.
 
   A sell negates the quantity and cash Postings; the Fee Postings stay the same. All Postings for one Fill form one Journal Entry.
-- **Fill as the Ledger receives it.** It carries: the Customer, Order ID, symbol, side, per-execution quantity, price, Fee, the Order's cumulative filled quantity after this Fill, the Order quantity, the Broker's execution ID if present, and when it occurred. In M1 the scenario harness supplies the Customer for each Order; in M2 the order service does.
-- **Fill Identity (ADR 0003).** It is the Order ID plus the cumulative filled quantity, enforced as a uniqueness rule inside the store, atomically with the insert. There is never a check-then-insert in the Ledger.
+- **Fill as the Ledger receives it.** It carries: the Customer, Broker Order ID, symbol, side, per-execution quantity, price, Fee, the Order's cumulative filled quantity after this Fill, the Order quantity, the Broker's execution ID if present, and when it occurred. In M1 the scenario harness supplies the Customer for each Order; in M2 the order service does.
+- **Fill Identity (ADR 0003).** It is the Broker Order ID plus the cumulative filled quantity, enforced as a uniqueness rule inside the store, atomically with the insert. There is never a check-then-insert in the Ledger.
   - **Same identity, same content:** skipped without error.
   - **Same identity, different quantity, price or Fee:** refused and reported as a conflict.
 - **Anomalies.** An overfill (cumulative quantity above the Order quantity) and a Customer position below zero shares are posted, never refused, and reported as warnings returned from the post command. In M3 they become metrics and logs.

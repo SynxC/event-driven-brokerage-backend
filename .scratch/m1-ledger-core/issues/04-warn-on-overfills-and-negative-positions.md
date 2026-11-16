@@ -1,9 +1,10 @@
 # 04: Warn on overfills and negative positions
 
-**What to build:** posting a Fill never refuses it because of what's known about the Order: money that moved at the Broker is always recorded. But three situations that should not happen are reported as warnings from the post command:
+**What to build:** posting a Fill never refuses it because of what's known about the Order: money that moved at the Broker is always recorded. But four situations that should not happen are reported as warnings from the post command:
 - an **overfill**, where the cumulative filled quantity exceeds the Order quantity;
 - a **negative position**, where the Fill would leave the Customer holding fewer than zero shares;
-- **overdrawn cash**, where the Fill would leave the Customer's cash on the wrong side of zero (a buy that costs more than they hold).
+- **overdrawn cash**, where the Fill would leave the Customer's cash on the wrong side of zero (a buy that costs more than they hold);
+- a **negative Fee**, where the Broker pays the Customer instead of charging them (a rebate). It is posted as it stands: Customer cash +f and Street USD −f with a negative f.
 
 The invariant check also reports any Customer position below zero shares and any overdrawn Customer cash (NFR-1). Customer cash can't be a hard rule the way the funding cap is, because Fills move it and are never refused. See the M1 spec (FR-11) and ADR 0006.
 
@@ -18,4 +19,5 @@ The invariant check also reports any Customer position below zero shares and any
 - [ ] After that sell, the invariant check reports the negative position while the per-Unit sums remain zero
 - [ ] A buy that costs more than the Customer's cash is posted, and returns an overdrawn-cash warning naming the Customer
 - [ ] After that buy, the invariant check reports the overdrawn cash while the per-Unit sums remain zero
+- [ ] A Fill with a Fee of −0.01 is posted, and returns a negative-Fee warning naming the Order
 - [ ] Ordinary Fills return no warnings

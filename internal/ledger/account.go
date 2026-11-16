@@ -9,9 +9,10 @@ const USD Unit = "USD"
 type Kind string
 
 const (
-	KindStreet       Kind = "street"
-	KindFirmCapital  Kind = "firm_capital"
-	KindCustomerCash Kind = "customer_cash"
+	KindStreet           Kind = "street"
+	KindFirmCapital      Kind = "firm_capital"
+	KindCustomerCash     Kind = "customer_cash"
+	KindCustomerPosition Kind = "customer_position"
 )
 
 const firm = "firm"
@@ -38,4 +39,9 @@ func FirmCapital() Account {
 // CustomerCash is the customer's own stake in the Omnibus Account, held in USD.
 func CustomerCash(customer string) Account {
 	return Account{Owner: customer, Kind: KindCustomerCash, Unit: USD}
+}
+
+// CustomerPosition is the Customer's holding of one symbol, counted in that symbol's Unit.
+func CustomerPosition(customer string, unit Unit) Account {
+	return Account{Owner: customer, Kind: KindCustomerPosition, Unit: unit}
 }

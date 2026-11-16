@@ -25,6 +25,10 @@ _Avoid_: Trade, request
 **Client Order ID**:
 The identifier this system assigns to an Order and sends to the Broker, used to find the Order at the Broker when a submission outcome is unclear.
 
+**Broker Order ID**:
+The identifier the Broker assigns to an Order when it accepts it, and the one the Broker reports with every Fill.
+_Avoid_: Order ID (unqualified), Alpaca order ID
+
 **Fill**:
 One execution of part or all of an Order at the Broker, with its own quantity, price and fee.
 _Avoid_: Trade, execution, partial (as a noun)
@@ -63,8 +67,8 @@ A Journal Entry that cancels an earlier one; the only way a mistake in the ledge
 _Avoid_: Adjustment, correction, edit
 
 **Fee**:
-A charge the Broker deducts for a Fill.
-_Avoid_: Commission
+An amount the Broker charges for a Fill. A negative Fee is a rebate: the Broker pays instead of charging.
+_Avoid_: Commission, rebate (as a separate term)
 
 **Firm Capital**:
 The firm's own stake in the Omnibus Account, from which Customers are funded.
