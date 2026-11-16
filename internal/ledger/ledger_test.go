@@ -102,7 +102,7 @@ type stubStore struct {
 	err      error
 }
 
-func (s stubStore) Append(ledger.JournalEntry) error { return nil }
+func (s stubStore) Atomically(func(ledger.Tx) error) error { return s.err }
 
 func (s stubStore) Postings() ([]ledger.Posting, error) {
 	return s.postings, s.err

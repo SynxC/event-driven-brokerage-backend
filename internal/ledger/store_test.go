@@ -10,7 +10,7 @@ import (
 func TestAppendRefusesAnEntryWithOnePostingAndSavesNothing(t *testing.T) {
 	store := ledger.NewMemoryStore()
 
-	err := store.Append(ledger.JournalEntry{Postings: []ledger.Posting{
+	err := appendEntry(store, ledger.JournalEntry{Postings: []ledger.Posting{
 		posting(ledger.Street(ledger.USD), "100"),
 	}})
 	if !errors.Is(err, ledger.ErrTooFewPostings) {
@@ -23,7 +23,7 @@ func TestAppendRefusesAnEntryWithOnePostingAndSavesNothing(t *testing.T) {
 func TestAppendRefusesAnUnbalancedEntryNamesTheUnitAndSavesNothing(t *testing.T) {
 	store := ledger.NewMemoryStore()
 
-	err := store.Append(ledger.JournalEntry{Postings: []ledger.Posting{
+	err := appendEntry(store, ledger.JournalEntry{Postings: []ledger.Posting{
 		posting(ledger.Street(ledger.USD), "100"),
 		posting(ledger.FirmCapital(), "-90"),
 	}})
@@ -40,15 +40,12 @@ func TestAppendRefusesAnUnbalancedEntryNamesTheUnitAndSavesNothing(t *testing.T)
 
 func TestAppendAcceptsTwoEntriesWithoutAKey(t *testing.T) {
 	store := ledger.NewMemoryStore()
-	entry := ledger.JournalEntry{Postings: []ledger.Posting{
-		posting(ledger.Street(ledger.USD), "100"),
-		posting(ledger.FirmCapital(), "-100"),
-	}}
+	entry := balancedEntry()
 
-	if err := store.Append(entry); err != nil {
+	if err := appendEntry(store, entry); err != nil {
 		t.Fatalf("first Append: %v", err)
 	}
-	if err := store.Append(entry); err != nil {
+	if err := appendEntry(store, entry); err != nil {
 		t.Fatalf("second Append: %v", err)
 	}
 
@@ -59,6 +56,58 @@ func TestAppendAcceptsTwoEntriesWithoutAKey(t *testing.T) {
 	if len(postings) != 4 {
 		t.Errorf("store holds %d Postings, want 4", len(postings))
 	}
+}
+
+func TestAtomicallySavesNothingWhenTheFunctionReturnsAnError(t *testing.T) {
+	store := ledger.NewMemoryStore()
+	refusal := errors.New("refused")
+
+	err := store.Atomically(func(tx ledger.Tx) error {
+		if err := tx.Append(balancedEntry()); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+		return refusal
+	})
+	if !errors.Is(err, refusal) {
+		t.Fatalf("Atomically = %v, want the function's error", err)
+	}
+
+	assertNoPostings(t, store)
+}
+
+func TestATxSeesEntriesAppendedEarlierInTheSameStep(t *testing.T) {
+	store := ledger.NewMemoryStore()
+
+	err := store.Atomically(func(tx ledger.Tx) error {
+		if err := tx.Append(balancedEntry()); err != nil {
+			return err
+		}
+		postings, err := tx.Postings()
+		if err != nil {
+			return err
+		}
+		if len(postings) != 2 {
+			t.Errorf("Tx sees %d Postings, want 2", len(postings))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Atomically: %v", err)
+	}
+}
+
+// appendEntry appends one entry in its own Atomically step.
+func appendEntry(store ledger.Store, entry ledger.JournalEntry) error {
+	return store.Atomically(func(tx ledger.Tx) error {
+		return tx.Append(entry)
+	})
+}
+
+func balancedEntry() ledger.JournalEntry {
+	return ledger.JournalEntry{Postings: []ledger.Posting{
+		posting(ledger.Street(ledger.USD), "100"),
+		posting(ledger.FirmCapital(), "-100"),
+	}}
 }
 
 func assertNoPostings(t *testing.T, store ledger.Store) {

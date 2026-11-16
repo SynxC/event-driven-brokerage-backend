@@ -8,10 +8,10 @@
 
 **Builder:** the developer (learning mode); an agent may review.
 
-- [ ] After opening with 100,000 and funding Jun with 5,000: Firm Capital −95,000, Jun cash −5,000, Street USD +100,000
-- [ ] Funding a new Customer creates their cash Ledger Account with no separate setup step
-- [ ] Funding zero or a negative amount is refused and changes no balance
-- [ ] Funding that would take Firm Capital above zero is refused; funding exactly the remaining Firm Capital succeeds
-- [ ] The Store can run a read, a decision and an append as one uninterrupted step, and Customer Funding checks the cap inside it
-- [ ] Two concurrent fundings that together exceed Firm Capital: exactly one succeeds and Firm Capital never goes above zero
-- [ ] The invariant check is clean after every successful funding
+- [x] After opening with 100,000 and funding Jun with 5,000: Firm Capital −95,000, Jun cash −5,000, Street USD +100,000
+- [x] Funding a new Customer creates their cash Ledger Account with no separate setup step
+- [x] Funding zero or a negative amount is refused and changes no balance
+- [x] Funding that would take Firm Capital above zero is refused; funding exactly the remaining Firm Capital succeeds
+- [x] The Store can run a read, a decision and an append as one uninterrupted step, and Customer Funding checks the cap inside it
+- [x] Two concurrent fundings that together exceed Firm Capital: exactly one succeeds and Firm Capital never goes above zero
+- [x] The invariant check is clean after every successful funding

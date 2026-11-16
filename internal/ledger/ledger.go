@@ -29,7 +29,10 @@ func (l *Ledger) OpenOmnibusAccount(amount decimal.Decimal) error {
 			{Account: FirmCapital(), Amount: amount.Neg()},
 		},
 	}
-	err := l.store.Append(entry)
+	err := l.store.Atomically(func(tx Tx) error {
+		return tx.Append(entry)
+	})
+
 	var dupErr *DuplicateEntryKeyError
 	if errors.As(err, &dupErr) {
 		return ErrOmnibusAccountAlreadyOpen
@@ -50,6 +53,57 @@ func (l *Ledger) Balance(account Account) (decimal.Decimal, error) {
 		}
 	}
 	return sum, nil
+}
+
+// ErrFundingAmountNotPositive is returned when funding a Customer with a
+// zero or negative amount.
+var ErrFundingAmountNotPositive = errors.New("ledger: funding amount is not positive")
+
+// ErrInsufficientFirmCapital is returned when a Customer Funding would
+// allocate more than Firm Capital holds, which includes funding before the
+// Omnibus Account is open.
+var ErrInsufficientFirmCapital = errors.New("ledger: insufficient firm capital")
+
+// FundCustomer posts a Customer Funding: Firm Capital +amount against the
+// Customer's cash −amount (FR-21). The Customer's cash Ledger Account is
+// created on first use. The cap is checked and the entry appended in one
+// atomic step, so concurrent fundings can't together exceed Firm Capital.
+func (l *Ledger) FundCustomer(customer string, amount decimal.Decimal) error {
+	if !amount.IsPositive() {
+		return ErrFundingAmountNotPositive
+	}
+
+	entry := JournalEntry{
+		Postings: []Posting{
+			{Account: FirmCapital(), Amount: amount},
+			{Account: CustomerCash(customer), Amount: amount.Neg()},
+		},
+	}
+
+	return l.store.Atomically(func(tx Tx) error {
+		postings, err := tx.Postings()
+		if err != nil {
+			return err
+		}
+
+		// Firm Capital's balance must come from tx, not l.Balance, so that
+		// no other funding can land between this read and the append.
+		sum := decimal.Zero
+		for _, posting := range postings {
+			if posting.Account == FirmCapital() {
+				sum = sum.Add(posting.Amount)
+			}
+		}
+
+		// Firm Capital is negative while there is cash left to allocate.
+		// Reaching exactly zero allocates the last of it and is allowed;
+		// going above zero would promise cash the firm doesn't have.
+		if sum.Add(amount).IsPositive() {
+			return ErrInsufficientFirmCapital
+		}
+
+		return tx.Append(entry)
+	})
 }
 
 // InvariantReport is what CheckInvariants found. Later checks add fields

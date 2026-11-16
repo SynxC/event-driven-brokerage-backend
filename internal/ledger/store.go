@@ -1,13 +1,28 @@
 package ledger
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+)
 
-// Store saves Journal Entries and hands their Postings back. It enforces the
-// integrity constraints: Append refuses an entry that fails ZeroSumCheck or
-// whose key is already used, and saves nothing when it refuses. It holds no
-// business rules and no balances; the Ledger decides what to post and derives
-// everything from Postings.
+// Store saves Journal Entries and hands their Postings back. Entries are
+// written only inside Atomically, through a Tx. It holds no business rules
+// and no balances; the Ledger decides what to post and derives everything
+// from Postings.
 type Store interface {
+	Postings() ([]Posting, error)
+
+	// Atomically runs fn as one uninterrupted step: no other Atomically call
+	// or Postings read runs until fn returns. If fn returns an error, nothing
+	// it appended is saved and that error is returned (ADR 0006).
+	Atomically(fn func(tx Tx) error) error
+}
+
+// Tx is the Store as seen from inside one Atomically step. It enforces the
+// integrity constraints: Append refuses an entry that fails ZeroSumCheck or
+// whose key is already used. Postings includes entries appended earlier in
+// the same step. A Tx must not be used after fn returns.
+type Tx interface {
 	Append(entry JournalEntry) error
 	Postings() ([]Posting, error)
 }
@@ -15,6 +30,7 @@ type Store interface {
 // MemoryStore uses only the exported types above, so it behaves as a
 // separate-package store would (ADR 0005).
 type MemoryStore struct {
+	mu      sync.Mutex
 	entries []JournalEntry
 }
 
@@ -22,14 +38,41 @@ func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{}
 }
 
-func (s *MemoryStore) Append(entry JournalEntry) error {
+func (s *MemoryStore) Atomically(fn func(tx Tx) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// Entries are only ever added at the end, so restoring the old slice
+	// drops exactly what fn appended.
+	before := s.entries
+	err := fn(memoryTx{store: s})
+	if err != nil {
+		s.entries = before
+	}
+	return err
+}
+
+func (s *MemoryStore) Postings() ([]Posting, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return memoryTx{store: s}.Postings()
+}
+
+// memoryTx reads and writes the store's entries without locking. It is only
+// used while the store's lock is held.
+type memoryTx struct {
+	store *MemoryStore
+}
+
+func (tx memoryTx) Append(entry JournalEntry) error {
 	if err := ZeroSumCheck(entry); err != nil {
 		return err
 	}
 
 	// An entry with no key is never a duplicate.
 	if entry.Key != (EntryKey{}) {
-		for _, e := range s.entries {
+		for _, e := range tx.store.entries {
 			if e.Key == entry.Key {
 				return &DuplicateEntryKeyError{Key: entry.Key}
 			}
@@ -40,13 +83,13 @@ func (s *MemoryStore) Append(entry JournalEntry) error {
 	// stored entry.
 	postings := make([]Posting, len(entry.Postings))
 	copy(postings, entry.Postings)
-	s.entries = append(s.entries, JournalEntry{Key: entry.Key, Postings: postings})
+	tx.store.entries = append(tx.store.entries, JournalEntry{Key: entry.Key, Postings: postings})
 	return nil
 }
 
-func (s *MemoryStore) Postings() ([]Posting, error) {
+func (tx memoryTx) Postings() ([]Posting, error) {
 	var all []Posting
-	for _, entry := range s.entries {
+	for _, entry := range tx.store.entries {
 		all = append(all, entry.Postings...)
 	}
 	return all, nil

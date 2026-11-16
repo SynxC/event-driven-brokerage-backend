@@ -10,8 +10,8 @@
 
 - [x] Opening the Omnibus Account with 100,000 USD leaves Street USD at +100,000 and Firm Capital at −100,000
 - [x] A second opening is refused and changes no balance
-- [x] A Journal Entry with one Posting is refused (tested by calling the Store's `Append`)
-- [x] A Journal Entry whose Postings don't sum to zero in some Unit is refused, and the refusal names the Unit (tested by calling the Store's `Append`)
+- [x] A Journal Entry with one Posting is refused (tested by appending through the Store's `Atomically`)
+- [x] A Journal Entry whose Postings don't sum to zero in some Unit is refused, and the refusal names the Unit (tested by appending through the Store's `Atomically`)
 - [x] Balances are computed from Postings; no balance is stored
 - [x] The invariant check reports clean after opening, and reports the Unit when the per-Unit sum isn't zero (tested through a stub store that returns unbalanced Postings)
 - [x] Amounts use exact decimals; a test with fractional values (e.g. 0.1 + 0.2) balances exactly
