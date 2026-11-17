@@ -21,7 +21,7 @@ func TestOrdinaryFillsReturnNoWarnings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PostFill(%s): %v", fill.OrderID, err)
 		}
-		assertWarnings(t, warnings)
+		assertWarnings(t, warnings.Warnings)
 	}
 }
 
@@ -36,7 +36,7 @@ func TestAnOverfillIsPostedAndReturnsAWarningNamingTheOrder(t *testing.T) {
 		t.Fatalf("PostFill: %v", err)
 	}
 
-	assertWarnings(t, warnings, ledger.Warning{Kind: ledger.Overfill, OrderID: "order-1"})
+	assertWarnings(t, warnings.Warnings, ledger.Warning{Kind: ledger.Overfill, OrderID: "order-1"})
 	assertBalance(t, l, ledger.CustomerPosition("jun", AAPL), "-1")
 	assertBalance(t, l, ledger.CustomerCash("jun"), "-4900")
 }
@@ -52,7 +52,7 @@ func TestAFillThatExactlyCompletesItsOrderIsNotAnOverfill(t *testing.T) {
 		t.Fatalf("PostFill: %v", err)
 	}
 
-	assertWarnings(t, warnings)
+	assertWarnings(t, warnings.Warnings)
 }
 
 func TestASellOfMoreSharesThanHeldIsPostedAndReturnsANegativePositionWarning(t *testing.T) {
@@ -66,7 +66,7 @@ func TestASellOfMoreSharesThanHeldIsPostedAndReturnsANegativePositionWarning(t *
 		t.Fatalf("PostFill(sell): %v", err)
 	}
 
-	assertWarnings(t, warnings, ledger.Warning{Kind: ledger.NegativePosition, Customer: "jun", Symbol: AAPL})
+	assertWarnings(t, warnings.Warnings, ledger.Warning{Kind: ledger.NegativePosition, Customer: "jun", Symbol: AAPL})
 	// Holding shares is a balance below zero, so one share short is +1.
 	assertBalance(t, l, ledger.CustomerPosition("jun", AAPL), "1")
 	assertBalance(t, l, ledger.Street(AAPL), "-1")
@@ -83,7 +83,7 @@ func TestASellOfEveryShareHeldReturnsNoWarning(t *testing.T) {
 		t.Fatalf("PostFill(sell): %v", err)
 	}
 
-	assertWarnings(t, warnings)
+	assertWarnings(t, warnings.Warnings)
 	assertBalance(t, l, ledger.CustomerPosition("jun", AAPL), "0")
 }
 
@@ -96,7 +96,7 @@ func TestABuyThatCostsMoreThanTheCustomersCashIsPostedAndReturnsAnOverdrawnCashW
 		t.Fatalf("PostFill: %v", err)
 	}
 
-	assertWarnings(t, warnings, ledger.Warning{Kind: ledger.OverdrawnCash, Customer: "jun"})
+	assertWarnings(t, warnings.Warnings, ledger.Warning{Kind: ledger.OverdrawnCash, Customer: "jun"})
 	// Holding cash is a balance below zero, so 100 overdrawn is +100.
 	assertBalance(t, l, ledger.CustomerCash("jun"), "100")
 	assertBalance(t, l, ledger.CustomerPosition("jun", AAPL), "-51")
@@ -110,7 +110,7 @@ func TestABuyThatSpendsExactlyTheCustomersCashReturnsNoWarning(t *testing.T) {
 		t.Fatalf("PostFill: %v", err)
 	}
 
-	assertWarnings(t, warnings)
+	assertWarnings(t, warnings.Warnings)
 	assertBalance(t, l, ledger.CustomerCash("jun"), "0")
 }
 
@@ -123,7 +123,7 @@ func TestAFeeAloneCanOverdrawTheCustomersCash(t *testing.T) {
 		t.Fatalf("PostFill: %v", err)
 	}
 
-	assertWarnings(t, warnings, ledger.Warning{Kind: ledger.OverdrawnCash, Customer: "jun"})
+	assertWarnings(t, warnings.Warnings, ledger.Warning{Kind: ledger.OverdrawnCash, Customer: "jun"})
 	assertBalance(t, l, ledger.CustomerCash("jun"), "0.01")
 }
 
@@ -135,7 +135,7 @@ func TestANegativeFeeIsPostedAndReturnsAWarningNamingTheOrder(t *testing.T) {
 		t.Fatalf("PostFill: %v", err)
 	}
 
-	assertWarnings(t, warnings, ledger.Warning{Kind: ledger.NegativeFee, OrderID: "order-1"})
+	assertWarnings(t, warnings.Warnings, ledger.Warning{Kind: ledger.NegativeFee, OrderID: "order-1"})
 	assertBalance(t, l, ledger.CustomerCash("jun"), "-4000.01")
 }
 
@@ -152,7 +152,7 @@ func TestOneFillCanReturnSeveralWarnings(t *testing.T) {
 		t.Fatalf("PostFill: %v", err)
 	}
 
-	assertWarnings(t, warnings,
+	assertWarnings(t, warnings.Warnings,
 		ledger.Warning{Kind: ledger.Overfill, OrderID: "order-1"},
 		ledger.Warning{Kind: ledger.NegativePosition, Customer: "jun", Symbol: AAPL},
 		ledger.Warning{Kind: ledger.NegativeFee, OrderID: "order-1"},
@@ -180,7 +180,7 @@ func TestAWarningIsOnlyAboutTheCustomerAndSymbolOfTheFill(t *testing.T) {
 		t.Fatalf("PostFill(mei): %v", err)
 	}
 
-	assertWarnings(t, warnings)
+	assertWarnings(t, warnings.Warnings)
 }
 
 func TestARefusedFillReturnsNoWarnings(t *testing.T) {
@@ -197,7 +197,7 @@ func TestARefusedFillReturnsNoWarnings(t *testing.T) {
 	if !errors.Is(err, ledger.ErrMalformedFill) {
 		t.Fatalf("PostFill = %v, want ErrMalformedFill", err)
 	}
-	assertWarnings(t, warnings)
+	assertWarnings(t, warnings.Warnings)
 }
 
 func TestTheInvariantCheckReportsANegativePositionWhileEveryUnitStillSumsToZero(t *testing.T) {

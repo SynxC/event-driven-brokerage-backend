@@ -65,6 +65,12 @@ type Fill struct {
 // Postings would be wrong or impossible.
 var ErrMalformedFill = errors.New("ledger: malformed fill")
 
+// ErrFillConflict is returned when a Fill's Fill Identity has already been
+// posted with a different quantity, price, Fee, Customer, symbol or Side.
+// Two reports of the same Fill disagree, so neither is trusted over the
+// other and the one already posted stays as it is.
+var ErrFillConflict = errors.New("ledger: fill conflict")
+
 // PostFill posts a Fill as one Journal Entry balanced per Unit (ADR 0002).
 // A buy posts the Customer's position −q against the symbol's Street
 // Account +q, and the Customer's cash +q·p against Street USD −q·p; a sell
@@ -75,15 +81,22 @@ var ErrMalformedFill = errors.New("ledger: malformed fill")
 // A Fill is a fact that already happened at the Broker, so it is refused
 // only when posting it would produce wrong or impossible Postings: a Side
 // that is neither Buy nor Sell, a quantity or price that isn't positive, or
-// no Customer or symbol (ADR 0006).
+// no Customer or symbol (ADR 0006). A Fill with no Order ID, or whose
+// cumulative quantity isn't positive, is refused too: it has no Fill
+// Identity, so a second delivery of it would be posted twice.
+//
+// Each Fill Identity is posted at most once (ADR 0003). A Fill whose
+// identity was already posted with the same Postings is skipped: the
+// result says it was not posted, and there is no error and no Warning.
+// One whose Postings differ is refused with ErrFillConflict.
 //
 // Anything else that shouldn't happen is posted and reported as a Warning:
 // an overfill, a negative Fee, a negative position or overdrawn cash. One
 // Fill can return several, in no particular order. A non-nil error always
 // means the Fill was not posted, and then no Warnings are returned.
-func (l *Ledger) PostFill(fill Fill) ([]Warning, error) {
-	if !fill.Quantity.IsPositive() || !fill.Price.IsPositive() || fill.Customer == "" || fill.Symbol == "" {
-		return []Warning{}, ErrMalformedFill
+func (l *Ledger) PostFill(fill Fill) (PostResult, error) {
+	if !fill.Quantity.IsPositive() || !fill.Price.IsPositive() || fill.Customer == "" || fill.Symbol == "" || fill.OrderID == "" || !fill.CumulativeQty.IsPositive() {
+		return PostResult{}, ErrMalformedFill
 	}
 
 	// quantity is the amount for the Customer's position and cash is the
@@ -101,10 +114,11 @@ func (l *Ledger) PostFill(fill Fill) ([]Warning, error) {
 	case Sell == fill.Side:
 		// The amounts above already have a sell's signs.
 	default:
-		return []Warning{}, ErrMalformedFill
+		return PostResult{}, ErrMalformedFill
 	}
 
 	entry := JournalEntry{
+		Key: FillKey(fill.OrderID, fill.CumulativeQty),
 		Postings: []Posting{
 			{Account: CustomerPosition(fill.Customer, fill.Symbol), Amount: quantity},
 			{Account: Street(fill.Symbol), Amount: quantity.Neg()},
@@ -136,8 +150,27 @@ func (l *Ledger) PostFill(fill Fill) ([]Warning, error) {
 		})
 	}
 
+	// skipped is set inside the step when this Fill was already posted with
+	// the same Postings, so the step saved nothing.
+	skipped := false
+
 	err := l.store.Atomically(func(tx Tx) error {
+		// The append is what decides whether this Fill is new, so two posts
+		// of the same Fill can't both find it missing and both save it.
 		err := tx.Append(entry)
+
+		var dupErr *DuplicateEntryKeyError
+		if errors.As(err, &dupErr) {
+			old, _, err := tx.Entry(entry.Key)
+			if err != nil {
+				return err
+			}
+			if !samePostings(old.Postings, entry.Postings) {
+				return ErrFillConflict
+			}
+			skipped = true
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -174,10 +207,13 @@ func (l *Ledger) PostFill(fill Fill) ([]Warning, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return PostResult{}, err
+	}
+	if skipped {
+		return PostResult{}, nil
 	}
 
-	return warn, nil
+	return PostResult{Posted: true, Warnings: warn}, nil
 }
 
 // Warning reports something that shouldn't happen but was posted anyway,
@@ -200,4 +236,28 @@ func sumAccount(account Account, postings []Posting) decimal.Decimal {
 		}
 	}
 	return sum
+}
+
+// PostResult is what PostFill did with a Fill it didn't refuse. Later
+// tickets may add fields here.
+type PostResult struct {
+	// Posted is false when the Fill was a duplicate and was skipped.
+	Posted bool
+	// Warnings is empty when the Fill was skipped, so an anomaly is
+	// reported once, by the post that recorded it.
+	Warnings []Warning
+}
+
+// samePostings reports whether a and b hold the same Postings in the same
+// order. Amounts are compared with Equal, so 10 and 10.0 count as the same.
+func samePostings(a, b []Posting) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Account != b[i].Account || !a[i].Amount.Equal(b[i].Amount) {
+			return false
+		}
+	}
+	return true
 }

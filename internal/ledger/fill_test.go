@@ -184,17 +184,21 @@ func TestAFillWithNoTimeOrExecutionIDIsPosted(t *testing.T) {
 }
 
 func TestAMalformedFillIsRefusedAndChangesNoBalance(t *testing.T) {
-	// Each case breaks one field that the Postings or their Ledger
-	// Accounts are built from.
+	// Each case breaks one field that the Postings, their Ledger Accounts
+	// or the Fill Identity are built from. A Fill with no identity can't be
+	// deduplicated, so a redelivery would post it twice.
 	cases := map[string]func(fill *ledger.Fill){
-		"no side":           func(fill *ledger.Fill) { fill.Side = "" },
-		"unknown side":      func(fill *ledger.Fill) { fill.Side = "hold" },
-		"zero quantity":     func(fill *ledger.Fill) { fill.Quantity = decimal.Zero },
-		"negative quantity": func(fill *ledger.Fill) { fill.Quantity = decimal.RequireFromString("-10") },
-		"zero price":        func(fill *ledger.Fill) { fill.Price = decimal.Zero },
-		"negative price":    func(fill *ledger.Fill) { fill.Price = decimal.RequireFromString("-100") },
-		"no customer":       func(fill *ledger.Fill) { fill.Customer = "" },
-		"no symbol":         func(fill *ledger.Fill) { fill.Symbol = "" },
+		"no order ID":                  func(fill *ledger.Fill) { fill.OrderID = "" },
+		"zero cumulative quantity":     func(fill *ledger.Fill) { fill.CumulativeQty = decimal.Zero },
+		"negative cumulative quantity": func(fill *ledger.Fill) { fill.CumulativeQty = decimal.RequireFromString("-10") },
+		"no side":                      func(fill *ledger.Fill) { fill.Side = "" },
+		"unknown side":                 func(fill *ledger.Fill) { fill.Side = "hold" },
+		"zero quantity":                func(fill *ledger.Fill) { fill.Quantity = decimal.Zero },
+		"negative quantity":            func(fill *ledger.Fill) { fill.Quantity = decimal.RequireFromString("-10") },
+		"zero price":                   func(fill *ledger.Fill) { fill.Price = decimal.Zero },
+		"negative price":               func(fill *ledger.Fill) { fill.Price = decimal.RequireFromString("-100") },
+		"no customer":                  func(fill *ledger.Fill) { fill.Customer = "" },
+		"no symbol":                    func(fill *ledger.Fill) { fill.Symbol = "" },
 	}
 	for name, breakFill := range cases {
 		t.Run(name, func(t *testing.T) {

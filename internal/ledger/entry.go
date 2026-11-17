@@ -16,6 +16,15 @@ func OpeningKey() EntryKey {
 	return EntryKey{value: "opening"}
 }
 
+// FillKey is the key for a Fill's entry, made from its Fill Identity: the
+// Broker Order ID plus the Order's cumulative filled quantity after the Fill
+// (ADR 0003). The quantity is written by String, which gives one text per
+// value, so 10 and 10.0 make the same key. It comes last because it never
+// contains a colon, so no two identities make the same key.
+func FillKey(orderID string, cumulativeQty decimal.Decimal) EntryKey {
+	return EntryKey{value: "fill:" + orderID + ":" + cumulativeQty.String()}
+}
+
 // String returns the key's text, so a Store can save it.
 func (k EntryKey) String() string {
 	return k.value

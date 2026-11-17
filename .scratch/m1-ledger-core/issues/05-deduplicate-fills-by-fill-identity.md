@@ -12,8 +12,8 @@ The in-memory store enforces uniqueness in the same step as the insert, with the
 
 **Builder:** the developer (learning mode); an agent may review.
 
-- [ ] Posting the same Fill three times creates exactly one Journal Entry, and balances equal those after the first post
-- [ ] A Fill with an already-posted identity but a different price is refused as a conflict and changes no balance
-- [ ] Two Fills of the same Order with different cumulative quantities both post
-- [ ] Two Fills of different Orders with the same cumulative quantity both post
-- [ ] Concurrent posts of the same Fill (run in parallel in a test) produce exactly one Journal Entry
+- [x] Posting the same Fill three times creates exactly one Journal Entry, and balances equal those after the first post
+- [x] A Fill with an already-posted identity but a different price is refused as a conflict and changes no balance
+- [x] Two Fills of the same Order with different cumulative quantities both post
+- [x] Two Fills of different Orders with the same cumulative quantity both post
+- [x] Concurrent posts of the same Fill (run in parallel in a test) produce exactly one Journal Entry

@@ -20,11 +20,17 @@ type Store interface {
 
 // Tx is the Store as seen from inside one Atomically step. It enforces the
 // integrity constraints: Append refuses an entry that fails ZeroSumCheck or
-// whose key is already used. Postings includes entries appended earlier in
-// the same step. A Tx must not be used after fn returns.
+// whose key is already used. A refused Append saves nothing and leaves the
+// step usable, so fn can go on to read and decide what to return; a SQL
+// store must not let the refusal abort its transaction. Postings and Entry
+// include entries appended earlier in the same step. A Tx must not be used
+// after fn returns.
 type Tx interface {
 	Append(entry JournalEntry) error
 	Postings() ([]Posting, error)
+	// Entry returns the stored entry with this key, with its Postings in
+	// the order they were appended. The bool is false when there is none.
+	Entry(key EntryKey) (JournalEntry, bool, error)
 }
 
 // MemoryStore uses only the exported types above, so it behaves as a
@@ -93,6 +99,17 @@ func (tx memoryTx) Postings() ([]Posting, error) {
 		all = append(all, entry.Postings...)
 	}
 	return all, nil
+}
+
+// Entry hands back the stored entry itself, not a copy, so callers must
+// only read its Postings.
+func (tx memoryTx) Entry(key EntryKey) (JournalEntry, bool, error) {
+	for _, e := range tx.store.entries {
+		if e.Key == key {
+			return e, true, nil
+		}
+	}
+	return JournalEntry{}, false, nil
 }
 
 // DuplicateEntryKeyError is returned when an entry's key is already used by
