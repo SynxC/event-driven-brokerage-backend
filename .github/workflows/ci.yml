@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main, reduced-scope]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Build all packages
+        run: go build ./...
+
+      - name: Run unit and chaos tests with race detector
+        run: go test -race -v -coverprofile=coverage.out ./...
+
+      - name: Check ledger coverage >= 80% (NFR-8)
+        run: |
+          cov=$(go test -cover ./internal/ledger | grep -oE '[0-9]+\.[0-9]+%' | tr -d '%')
+          echo "Ledger coverage: ${cov}%"
+          awk -v c="$cov" 'BEGIN { exit (c + 0 < 80.0) }'
+
+      - name: Secret scan (NFR-7)
+        run: |
+          if grep -rnE 'PK[A-Z0-9]{18,}|APCA_API_SECRET_KEY=[A-Za-z0-9]{20,}' --exclude-dir=.git .; then
+            echo "Potential Alpaca secret detected!"
+            exit 1
+          fi
