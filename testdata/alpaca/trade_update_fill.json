@@ -1,0 +1,16 @@
+{
+  "event": "fill",
+  "qty": "10",
+  "price": "100.00",
+  "execution_id": "exec-paper-001",
+  "timestamp": "2026-11-16T14:30:01.123456Z",
+  "order": {
+    "id": "alpaca-ord-001",
+    "client_order_id": "jun:idem-001",
+    "symbol": "AAPL",
+    "side": "buy",
+    "qty": "10",
+    "filled_qty": "10",
+    "status": "filled"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "event": "canceled",
+  "timestamp": "2026-11-16T14:32:00.000000Z",
+  "order": {
+    "id": "alpaca-ord-003",
+    "client_order_id": "jun:idem-003",
+    "symbol": "AAPL",
+    "side": "buy",
+    "qty": "5",
+    "filled_qty": "0",
+    "status": "canceled"
+  }
+}

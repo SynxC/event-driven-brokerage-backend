@@ -1,0 +1,12 @@
+{
+  "id": "20261116143001123::activity-001",
+  "activity_type": "FILL",
+  "order_id": "alpaca-ord-001",
+  "symbol": "AAPL",
+  "side": "buy",
+  "qty": "10",
+  "price": "100.00",
+  "cum_qty": "10",
+  "leaves_qty": "0",
+  "transaction_time": "2026-11-16T14:30:01.123456Z"
+}
