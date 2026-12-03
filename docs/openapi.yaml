@@ -1,0 +1,132 @@
+openapi: 3.0.3
+info:
+  title: Event-Driven Brokerage Order API
+  version: 1.0.0
+  description: >
+    REST API for creating, querying, and canceling orders (FR-1, FR-2).
+    Customers are identified by X-Customer-ID (no OAuth2; see requirements.md).
+paths:
+  /v1/orders:
+    post:
+      summary: Create an order
+      parameters:
+        - name: X-Customer-ID
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Scoped per Customer and retained for 24 hours (FR-2).
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order created (or replayed from Idempotency-Key)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Invalid request or missing required header
+        '409':
+          description: Idempotency-Key is currently in flight
+        '422':
+          description: Idempotency-Key reused with a different request body
+        '502':
+          description: Broker Gateway error (order marked UNKNOWN if ambiguous)
+  /v1/orders/{id}:
+    get:
+      summary: Get an order by ID
+      parameters:
+        - name: X-Customer-ID
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '404':
+          description: Order not found
+    delete:
+      summary: Cancel an order
+      parameters:
+        - name: X-Customer-ID
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Cancel requested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '404':
+          description: Order not found
+components:
+  schemas:
+    CreateOrderRequest:
+      type: object
+      required: [symbol, side, qty]
+      properties:
+        symbol:
+          type: string
+          example: AAPL
+        side:
+          type: string
+          enum: [buy, sell]
+        qty:
+          type: string
+          example: "10"
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        broker_order_id:
+          type: string
+        client_order_id:
+          type: string
+        customer_id:
+          type: string
+        symbol:
+          type: string
+        side:
+          type: string
+          enum: [buy, sell]
+        qty:
+          type: string
+        filled_qty:
+          type: string
+        status:
+          type: string
+          enum: [UNKNOWN, NEW, ACCEPTED, PARTIALLY_FILLED, FILLED, CANCELED, REJECTED, EXPIRED]
+        version:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
