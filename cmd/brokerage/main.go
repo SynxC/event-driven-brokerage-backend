@@ -2,15 +2,19 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/shopspring/decimal"
 
 	"brokerage/internal/alpaca"
@@ -22,6 +26,7 @@ import (
 	"brokerage/internal/orders"
 	"brokerage/internal/outbox"
 	"brokerage/internal/reconcile"
+	"brokerage/internal/store/postgres"
 )
 
 func main() {
@@ -31,12 +36,41 @@ func main() {
 	addr := envOr("HTTP_ADDR", ":8080")
 	startingCash := decimal.RequireFromString(envOr("OMNIBUS_STARTING_CASH", "100000"))
 
-	l := ledger.New(ledger.NewMemoryStore())
-	if _, err := l.OpenOmnibusAccount(startingCash); err != nil {
+	// Storage: PostgreSQL when DATABASE_URL is set, in-memory otherwise.
+	var (
+		ledgerStore ledger.Store
+		orderStore  orders.Store
+	)
+	if dbURL := os.Getenv("DATABASE_URL"); dbURL != "" {
+		db, err := sql.Open("pgx", dbURL)
+		if err != nil {
+			logger.Error("failed to open postgres", "error", err)
+			os.Exit(1)
+		}
+		defer db.Close()
+		pingCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = db.PingContext(pingCtx)
+		cancel()
+		if err != nil {
+			logger.Error("failed to ping postgres", "error", err)
+			os.Exit(1)
+		}
+		ledgerStore = postgres.NewLedgerStore(db)
+		orderStore = postgres.NewOrderStore(db)
+		logger.Info("connected to PostgreSQL")
+	} else {
+		ledgerStore = ledger.NewMemoryStore()
+		orderStore = orders.NewMemoryStore()
+		logger.Info("using in-memory stores (DATABASE_URL not set)")
+	}
+
+	l := ledger.New(ledgerStore)
+	if _, err := l.OpenOmnibusAccount(startingCash); err != nil && !errors.Is(err, ledger.ErrOmnibusAccountAlreadyOpen) {
 		logger.Error("failed to open omnibus account", "error", err)
 		os.Exit(1)
 	}
 
+	// Broker Gateway: Alpaca paper adapter or Fake Broker.
 	var gw broker.Gateway
 	var fakeGW *fakebroker.Gateway
 	if os.Getenv("BROKER_MODE") == "alpaca" {
@@ -53,11 +87,33 @@ func main() {
 		logger.Info("using Fake Broker gateway", "starting_cash", startingCash.String())
 	}
 
-	ordStore := orders.NewMemoryStore()
-	ordSvc := orders.NewService(ordStore, gw, orders.DefaultConfig())
-	bus := events.NewMemoryBroker(4)
-	relay := outbox.NewRelay(ordStore, bus, logger)
-	cons := consumer.NewLedgerConsumer("ledger-consumer", bus, l, logger)
+	// Event Backbone: Kafka/Redpanda when KAFKA_BROKERS is set, in-memory otherwise.
+	var (
+		producer events.Producer
+		groupBus events.ConsumerGroup
+	)
+	if brokersEnv := os.Getenv("KAFKA_BROKERS"); brokersEnv != "" {
+		seeds := strings.Split(brokersEnv, ",")
+		topic := envOr("KAFKA_TOPIC", "brokerage.order.events")
+		kb, err := events.NewKafkaBroker(seeds, topic, "ledger-consumer")
+		if err != nil {
+			logger.Error("failed to connect to Kafka/Redpanda", "error", err)
+			os.Exit(1)
+		}
+		defer kb.Close()
+		producer = kb
+		groupBus = kb
+		logger.Info("connected to Kafka/Redpanda", "brokers", seeds, "topic", topic)
+	} else {
+		mb := events.NewMemoryBroker(4)
+		producer = mb
+		groupBus = mb
+		logger.Info("using in-memory event broker (KAFKA_BROKERS not set)")
+	}
+
+	ordSvc := orders.NewService(orderStore, gw, orders.DefaultConfig())
+	relay := outbox.NewRelay(orderStore, producer, logger)
+	cons := consumer.NewLedgerConsumer("ledger-consumer", groupBus, l, logger)
 	recon := reconcile.NewJob(l, gw, logger)
 
 	if fakeGW != nil {
@@ -82,7 +138,7 @@ func main() {
 		ticker := time.NewTicker(200 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			if _, err := cons.Drain(ctx); err != nil {
+			if _, err := cons.Drain(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				logger.Error("ledger consumer drain failed", "error", err)
 			}
 			select {
@@ -96,7 +152,7 @@ func main() {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for {
-			if _, err := recon.Run(ctx); err != nil {
+			if _, err := recon.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				logger.Error("reconciliation run failed", "error", err)
 			}
 			select {
