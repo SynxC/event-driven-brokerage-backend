@@ -63,7 +63,7 @@ func TestAtomicallySavesNothingWhenTheFunctionReturnsAnError(t *testing.T) {
 	refusal := errors.New("refused")
 
 	err := store.Atomically(func(tx ledger.Tx) error {
-		if err := tx.Append(balancedEntry()); err != nil {
+		if _, err := tx.Append(balancedEntry()); err != nil {
 			t.Fatalf("Append: %v", err)
 		}
 		return refusal
@@ -79,7 +79,7 @@ func TestATxSeesEntriesAppendedEarlierInTheSameStep(t *testing.T) {
 	store := ledger.NewMemoryStore()
 
 	err := store.Atomically(func(tx ledger.Tx) error {
-		if err := tx.Append(balancedEntry()); err != nil {
+		if _, err := tx.Append(balancedEntry()); err != nil {
 			return err
 		}
 		postings, err := tx.Postings()
@@ -99,7 +99,8 @@ func TestATxSeesEntriesAppendedEarlierInTheSameStep(t *testing.T) {
 // appendEntry appends one entry in its own Atomically step.
 func appendEntry(store ledger.Store, entry ledger.JournalEntry) error {
 	return store.Atomically(func(tx ledger.Tx) error {
-		return tx.Append(entry)
+		_, err := tx.Append(entry)
+		return err
 	})
 }
 

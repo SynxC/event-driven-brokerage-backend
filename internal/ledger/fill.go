@@ -153,11 +153,12 @@ func (l *Ledger) PostFill(fill Fill) (PostResult, error) {
 	// skipped is set inside the step when this Fill was already posted with
 	// the same Postings, so the step saved nothing.
 	skipped := false
+	var entryID EntryID
 
 	err := l.store.Atomically(func(tx Tx) error {
 		// The append is what decides whether this Fill is new, so two posts
 		// of the same Fill can't both find it missing and both save it.
-		err := tx.Append(entry)
+		id, err := tx.Append(entry)
 
 		var dupErr *DuplicateEntryKeyError
 		if errors.As(err, &dupErr) {
@@ -168,12 +169,14 @@ func (l *Ledger) PostFill(fill Fill) (PostResult, error) {
 			if !samePostings(old.Postings, entry.Postings) {
 				return ErrFillConflict
 			}
+			entryID = old.ID
 			skipped = true
 			return nil
 		}
 		if err != nil {
 			return err
 		}
+		entryID = id
 
 		// The balances are read after the append and in the same step, so
 		// they already include this Fill and no other Fill can land in
@@ -210,10 +213,10 @@ func (l *Ledger) PostFill(fill Fill) (PostResult, error) {
 		return PostResult{}, err
 	}
 	if skipped {
-		return PostResult{}, nil
+		return PostResult{EntryID: entryID}, nil
 	}
 
-	return PostResult{Posted: true, Warnings: warn}, nil
+	return PostResult{EntryID: entryID, Posted: true, Warnings: warn}, nil
 }
 
 // Warning reports something that shouldn't happen but was posted anyway,
@@ -238,9 +241,11 @@ func sumAccount(account Account, postings []Posting) decimal.Decimal {
 	return sum
 }
 
-// PostResult is what PostFill did with a Fill it didn't refuse. Later
-// tickets may add fields here.
+// PostResult is what PostFill did with a Fill it didn't refuse.
 type PostResult struct {
+	// EntryID is the ID of the Fill's Journal Entry (newly created, or the
+	// existing one when skipped as a duplicate).
+	EntryID EntryID
 	// Posted is false when the Fill was a duplicate and was skipped.
 	Posted bool
 	// Warnings is empty when the Fill was skipped, so an anomaly is

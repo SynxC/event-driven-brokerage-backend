@@ -7,13 +7,26 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// EntryID uniquely identifies a stored Journal Entry, assigned by the Store
+// when the entry is appended.
+type EntryID string
+
 // EntryKey makes a Journal Entry unique in the Store;
 // the zero value means the entry has no key.
 type EntryKey struct{ value string }
 
-// OpeningKey is the key for the opening entry.
-func OpeningKey() EntryKey {
-	return EntryKey{value: "opening"}
+// OpeningKey is the key for the n-th opening entry (1-based). Reversing an
+// opening entry allows the Omnibus Account to be opened again under the next
+// number while keeping the original entry immutable.
+func OpeningKey(n int) EntryKey {
+	return EntryKey{value: fmt.Sprintf("opening:%d", n)}
+}
+
+// ReversalKey is the key for the Reversing Entry that reverses target.
+// Enforcing uniqueness on this key guarantees an entry can be reversed at
+// most once.
+func ReversalKey(target EntryID) EntryKey {
+	return EntryKey{value: "reversal:" + string(target)}
 }
 
 // FillKey is the key for a Fill's entry, made from its Fill Identity: the
@@ -45,7 +58,9 @@ func (p Posting) Unit() Unit {
 // JournalEntry records one business event. Its Postings must sum to zero in
 // every Unit.
 type JournalEntry struct {
+	ID       EntryID
 	Key      EntryKey
+	Reverses EntryID
 	Postings []Posting
 }
 

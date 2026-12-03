@@ -115,7 +115,7 @@ func TestAZeroFeeAddsNoPostings(t *testing.T) {
 
 func TestEachCustomerGetsTheirOwnPositionAccountPerSymbolWithNoSetupStep(t *testing.T) {
 	l := fundedLedger(t)
-	if err := l.FundCustomer("mei", decimal.RequireFromString("5000")); err != nil {
+	if _, err := l.FundCustomer("mei", decimal.RequireFromString("5000")); err != nil {
 		t.Fatalf("FundCustomer(mei): %v", err)
 	}
 
@@ -230,10 +230,10 @@ func fundedLedger(t *testing.T) *ledger.Ledger {
 func fundedLedgerOn(t *testing.T, store ledger.Store) *ledger.Ledger {
 	t.Helper()
 	l := ledger.New(store)
-	if err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
+	if _, err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
 		t.Fatalf("OpenOmnibusAccount: %v", err)
 	}
-	if err := l.FundCustomer("jun", decimal.RequireFromString("5000")); err != nil {
+	if _, err := l.FundCustomer("jun", decimal.RequireFromString("5000")); err != nil {
 		t.Fatalf("FundCustomer: %v", err)
 	}
 	return l
@@ -294,7 +294,7 @@ type countingTx struct {
 	store *countingStore
 }
 
-func (tx countingTx) Append(entry ledger.JournalEntry) error {
+func (tx countingTx) Append(entry ledger.JournalEntry) (ledger.EntryID, error) {
 	tx.store.appends++
 	return tx.Tx.Append(entry)
 }

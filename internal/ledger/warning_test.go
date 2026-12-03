@@ -162,7 +162,7 @@ func TestOneFillCanReturnSeveralWarnings(t *testing.T) {
 
 func TestAWarningIsOnlyAboutTheCustomerAndSymbolOfTheFill(t *testing.T) {
 	l := fundedLedger(t)
-	if err := l.FundCustomer("mei", decimal.RequireFromString("5000")); err != nil {
+	if _, err := l.FundCustomer("mei", decimal.RequireFromString("5000")); err != nil {
 		t.Fatalf("FundCustomer(mei): %v", err)
 	}
 	// Leave jun overdrawn and short of AAPL.

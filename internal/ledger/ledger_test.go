@@ -13,7 +13,7 @@ import (
 func TestOpeningTheOmnibusAccountPostsStreetUSDAgainstFirmCapital(t *testing.T) {
 	l := ledger.New(ledger.NewMemoryStore())
 
-	if err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
+	if _, err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
 		t.Fatalf("OpenOmnibusAccount: %v", err)
 	}
 
@@ -23,11 +23,11 @@ func TestOpeningTheOmnibusAccountPostsStreetUSDAgainstFirmCapital(t *testing.T) 
 
 func TestASecondOpeningIsRefusedAndChangesNoBalance(t *testing.T) {
 	l := ledger.New(ledger.NewMemoryStore())
-	if err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
+	if _, err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
 		t.Fatalf("first OpenOmnibusAccount: %v", err)
 	}
 
-	err := l.OpenOmnibusAccount(decimal.RequireFromString("50000"))
+	_, err := l.OpenOmnibusAccount(decimal.RequireFromString("50000"))
 	if !errors.Is(err, ledger.ErrOmnibusAccountAlreadyOpen) {
 		t.Fatalf("second OpenOmnibusAccount = %v, want ErrOmnibusAccountAlreadyOpen", err)
 	}
@@ -49,7 +49,7 @@ func assertBalance(t *testing.T, l *ledger.Ledger, account ledger.Account, want 
 
 func TestTheInvariantCheckIsCleanAfterOpening(t *testing.T) {
 	l := ledger.New(ledger.NewMemoryStore())
-	if err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
+	if _, err := l.OpenOmnibusAccount(decimal.RequireFromString("100000")); err != nil {
 		t.Fatalf("OpenOmnibusAccount: %v", err)
 	}
 
@@ -106,4 +106,8 @@ func (s stubStore) Atomically(func(ledger.Tx) error) error { return s.err }
 
 func (s stubStore) Postings() ([]ledger.Posting, error) {
 	return s.postings, s.err
+}
+
+func (s stubStore) EntryByID(ledger.EntryID) (ledger.JournalEntry, bool, error) {
+	return ledger.JournalEntry{}, false, s.err
 }

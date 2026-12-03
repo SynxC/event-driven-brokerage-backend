@@ -13,7 +13,7 @@ import (
 func TestFundingACustomerMovesFirmCapitalToTheirCash(t *testing.T) {
 	l := openedLedger(t, "100000")
 
-	if err := l.FundCustomer("jun", decimal.RequireFromString("5000")); err != nil {
+	if _, err := l.FundCustomer("jun", decimal.RequireFromString("5000")); err != nil {
 		t.Fatalf("FundCustomer: %v", err)
 	}
 
@@ -25,10 +25,10 @@ func TestFundingACustomerMovesFirmCapitalToTheirCash(t *testing.T) {
 func TestEachCustomerGetsTheirOwnCashAccountWithNoSetupStep(t *testing.T) {
 	l := openedLedger(t, "100000")
 
-	if err := l.FundCustomer("jun", decimal.RequireFromString("5000")); err != nil {
+	if _, err := l.FundCustomer("jun", decimal.RequireFromString("5000")); err != nil {
 		t.Fatalf("FundCustomer(jun): %v", err)
 	}
-	if err := l.FundCustomer("mei", decimal.RequireFromString("7000")); err != nil {
+	if _, err := l.FundCustomer("mei", decimal.RequireFromString("7000")); err != nil {
 		t.Fatalf("FundCustomer(mei): %v", err)
 	}
 
@@ -41,7 +41,7 @@ func TestFundingACustomerTwiceAddsUp(t *testing.T) {
 	l := openedLedger(t, "100000")
 
 	for range 2 {
-		if err := l.FundCustomer("jun", decimal.RequireFromString("5000")); err != nil {
+		if _, err := l.FundCustomer("jun", decimal.RequireFromString("5000")); err != nil {
 			t.Fatalf("FundCustomer: %v", err)
 		}
 	}
@@ -55,7 +55,7 @@ func TestFundingAnAmountThatIsNotPositiveIsRefusedAndChangesNoBalance(t *testing
 		t.Run(amount, func(t *testing.T) {
 			l := openedLedger(t, "100000")
 
-			err := l.FundCustomer("jun", decimal.RequireFromString(amount))
+			_, err := l.FundCustomer("jun", decimal.RequireFromString(amount))
 			if !errors.Is(err, ledger.ErrFundingAmountNotPositive) {
 				t.Fatalf("FundCustomer = %v, want ErrFundingAmountNotPositive", err)
 			}
@@ -69,7 +69,7 @@ func TestFundingAnAmountThatIsNotPositiveIsRefusedAndChangesNoBalance(t *testing
 func TestFundingMoreThanFirmCapitalHoldsIsRefusedAndChangesNoBalance(t *testing.T) {
 	l := openedLedger(t, "100000")
 
-	err := l.FundCustomer("jun", decimal.RequireFromString("100000.01"))
+	_, err := l.FundCustomer("jun", decimal.RequireFromString("100000.01"))
 	if !errors.Is(err, ledger.ErrInsufficientFirmCapital) {
 		t.Fatalf("FundCustomer = %v, want ErrInsufficientFirmCapital", err)
 	}
@@ -80,11 +80,11 @@ func TestFundingMoreThanFirmCapitalHoldsIsRefusedAndChangesNoBalance(t *testing.
 
 func TestFundingExactlyTheRemainingFirmCapitalSucceeds(t *testing.T) {
 	l := openedLedger(t, "100000")
-	if err := l.FundCustomer("jun", decimal.RequireFromString("60000")); err != nil {
+	if _, err := l.FundCustomer("jun", decimal.RequireFromString("60000")); err != nil {
 		t.Fatalf("FundCustomer(jun): %v", err)
 	}
 
-	if err := l.FundCustomer("mei", decimal.RequireFromString("40000")); err != nil {
+	if _, err := l.FundCustomer("mei", decimal.RequireFromString("40000")); err != nil {
 		t.Fatalf("FundCustomer(mei): %v", err)
 	}
 
@@ -95,7 +95,7 @@ func TestFundingExactlyTheRemainingFirmCapitalSucceeds(t *testing.T) {
 func TestFundingBeforeTheOmnibusAccountIsOpenIsRefused(t *testing.T) {
 	l := ledger.New(ledger.NewMemoryStore())
 
-	err := l.FundCustomer("jun", decimal.RequireFromString("5000"))
+	_, err := l.FundCustomer("jun", decimal.RequireFromString("5000"))
 	if !errors.Is(err, ledger.ErrInsufficientFirmCapital) {
 		t.Fatalf("FundCustomer = %v, want ErrInsufficientFirmCapital", err)
 	}
@@ -117,7 +117,7 @@ func TestOfTwoConcurrentFundingsThatTogetherExceedFirmCapitalExactlyOneSucceeds(
 			go func() {
 				defer wg.Done()
 				<-start
-				errs[i] = l.FundCustomer(customer, decimal.RequireFromString("60000"))
+				_, errs[i] = l.FundCustomer(customer, decimal.RequireFromString("60000"))
 			}()
 		}
 		close(start)
@@ -143,7 +143,7 @@ func TestTheInvariantCheckIsCleanAfterEveryFunding(t *testing.T) {
 	l := openedLedger(t, "100000")
 
 	for _, customer := range []string{"jun", "mei", "jun"} {
-		if err := l.FundCustomer(customer, decimal.RequireFromString("5000")); err != nil {
+		if _, err := l.FundCustomer(customer, decimal.RequireFromString("5000")); err != nil {
 			t.Fatalf("FundCustomer(%s): %v", customer, err)
 		}
 
@@ -162,7 +162,7 @@ func TestTheInvariantCheckIsCleanAfterEveryFunding(t *testing.T) {
 func openedLedger(t *testing.T, amount string) *ledger.Ledger {
 	t.Helper()
 	l := ledger.New(ledger.NewMemoryStore())
-	if err := l.OpenOmnibusAccount(decimal.RequireFromString(amount)); err != nil {
+	if _, err := l.OpenOmnibusAccount(decimal.RequireFromString(amount)); err != nil {
 		t.Fatalf("OpenOmnibusAccount: %v", err)
 	}
 	return l

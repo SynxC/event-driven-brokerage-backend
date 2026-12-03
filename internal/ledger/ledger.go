@@ -21,24 +21,48 @@ func New(store Store) *Ledger {
 var ErrOmnibusAccountAlreadyOpen = errors.New("ledger: omnibus account already open")
 
 // OpenOmnibusAccount posts the opening Journal Entry: Street USD +amount
-// against Firm Capital −amount.
-func (l *Ledger) OpenOmnibusAccount(amount decimal.Decimal) error {
-	entry := JournalEntry{
-		Key: OpeningKey(),
-		Postings: []Posting{
-			{Account: Street(USD), Amount: amount},
-			{Account: FirmCapital(), Amount: amount.Neg()},
-		},
-	}
+// against Firm Capital −amount. It is refused while an opening entry is live,
+// and allowed again after the previous opening entry has been reversed.
+func (l *Ledger) OpenOmnibusAccount(amount decimal.Decimal) (EntryID, error) {
+	var id EntryID
 	err := l.store.Atomically(func(tx Tx) error {
-		return tx.Append(entry)
+		for n := 1; ; n++ {
+			key := OpeningKey(n)
+			existing, ok, err := tx.Entry(key)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				entry := JournalEntry{
+					Key: key,
+					Postings: []Posting{
+						{Account: Street(USD), Amount: amount},
+						{Account: FirmCapital(), Amount: amount.Neg()},
+					},
+				}
+				id, err = tx.Append(entry)
+				return err
+			}
+			_, reversed, err := tx.Entry(ReversalKey(existing.ID))
+			if err != nil {
+				return err
+			}
+			if !reversed {
+				return ErrOmnibusAccountAlreadyOpen
+			}
+		}
 	})
 
 	var dupErr *DuplicateEntryKeyError
 	if errors.As(err, &dupErr) {
-		return ErrOmnibusAccountAlreadyOpen
+		return "", ErrOmnibusAccountAlreadyOpen
 	}
-	return err
+	return id, err
+}
+
+// Entry returns the stored Journal Entry with this ID, or false if none exists.
+func (l *Ledger) Entry(id EntryID) (JournalEntry, bool, error) {
+	return l.store.EntryByID(id)
 }
 
 // Balance is the sum of the account's Postings. It is never stored.
@@ -48,6 +72,22 @@ func (l *Ledger) Balance(account Account) (decimal.Decimal, error) {
 		return decimal.Zero, err
 	}
 	return sumAccount(account, postings), nil
+}
+
+// StreetBalances returns the derived balance of every Street Account (one per
+// Unit) from stored Postings, used by Reconciliation (FR-13).
+func (l *Ledger) StreetBalances() (map[Unit]decimal.Decimal, error) {
+	postings, err := l.store.Postings()
+	if err != nil {
+		return nil, err
+	}
+	out := map[Unit]decimal.Decimal{}
+	for _, p := range postings {
+		if p.Account.Kind == KindStreet {
+			out[p.Account.Unit] = out[p.Account.Unit].Add(p.Amount)
+		}
+	}
+	return out, nil
 }
 
 // ErrFundingAmountNotPositive is returned when funding a Customer with a
@@ -63,9 +103,9 @@ var ErrInsufficientFirmCapital = errors.New("ledger: insufficient firm capital")
 // Customer's cash −amount (FR-21). The Customer's cash Ledger Account is
 // created on first use. The cap is checked and the entry appended in one
 // atomic step, so concurrent fundings can't together exceed Firm Capital.
-func (l *Ledger) FundCustomer(customer string, amount decimal.Decimal) error {
+func (l *Ledger) FundCustomer(customer string, amount decimal.Decimal) (EntryID, error) {
 	if !amount.IsPositive() {
-		return ErrFundingAmountNotPositive
+		return "", ErrFundingAmountNotPositive
 	}
 
 	entry := JournalEntry{
@@ -75,7 +115,8 @@ func (l *Ledger) FundCustomer(customer string, amount decimal.Decimal) error {
 		},
 	}
 
-	return l.store.Atomically(func(tx Tx) error {
+	var id EntryID
+	err := l.store.Atomically(func(tx Tx) error {
 		postings, err := tx.Postings()
 		if err != nil {
 			return err
@@ -92,8 +133,116 @@ func (l *Ledger) FundCustomer(customer string, amount decimal.Decimal) error {
 			return ErrInsufficientFirmCapital
 		}
 
-		return tx.Append(entry)
+		id, err = tx.Append(entry)
+		return err
 	})
+	return id, err
+}
+
+// ErrEntryNotFound is returned when trying to reverse an unknown EntryID.
+var ErrEntryNotFound = errors.New("ledger: journal entry not found")
+
+// ErrAlreadyReversed is returned when trying to reverse a Journal Entry that
+// has already been reversed.
+var ErrAlreadyReversed = errors.New("ledger: journal entry already reversed")
+
+// ReverseResult is what Reverse returns when the Reversing Entry was posted.
+type ReverseResult struct {
+	EntryID  EntryID
+	Warnings []Warning
+}
+
+// Reverse posts a Reversing Entry that negates every Posting of the target
+// Journal Entry and references it (FR-9). Stored entries are never modified.
+//
+// A reversal is our own decision (ADR 0006), so one that would take Firm
+// Capital above zero is refused under the same uninterrupted step as Customer
+// Funding. A reversal that leaves a Customer with overdrawn cash or a negative
+// position is posted and returns Warnings naming the affected Customer.
+func (l *Ledger) Reverse(id EntryID) (ReverseResult, error) {
+	var res ReverseResult
+	err := l.store.Atomically(func(tx Tx) error {
+		orig, ok, err := tx.EntryByID(id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrEntryNotFound
+		}
+
+		revPostings := make([]Posting, len(orig.Postings))
+		firmCapitalDelta := decimal.Zero
+		for i, p := range orig.Postings {
+			neg := p.Amount.Neg()
+			revPostings[i] = Posting{Account: p.Account, Amount: neg}
+			if p.Account == FirmCapital() {
+				firmCapitalDelta = firmCapitalDelta.Add(neg)
+			}
+		}
+
+		if firmCapitalDelta.IsPositive() {
+			postings, err := tx.Postings()
+			if err != nil {
+				return err
+			}
+			if sumAccount(FirmCapital(), postings).Add(firmCapitalDelta).IsPositive() {
+				return ErrInsufficientFirmCapital
+			}
+		}
+
+		revEntry := JournalEntry{
+			Key:      ReversalKey(id),
+			Reverses: id,
+			Postings: revPostings,
+		}
+		revID, err := tx.Append(revEntry)
+		var dupErr *DuplicateEntryKeyError
+		if errors.As(err, &dupErr) {
+			return ErrAlreadyReversed
+		}
+		if err != nil {
+			return err
+		}
+
+		postings, err := tx.Postings()
+		if err != nil {
+			return err
+		}
+
+		seen := map[Account]bool{}
+		var warnings []Warning
+		for _, p := range revPostings {
+			if seen[p.Account] {
+				continue
+			}
+			seen[p.Account] = true
+
+			switch p.Account.Kind {
+			case KindCustomerCash:
+				if sumAccount(p.Account, postings).IsPositive() {
+					warnings = append(warnings, Warning{
+						Kind:     OverdrawnCash,
+						Customer: p.Account.Owner,
+					})
+				}
+			case KindCustomerPosition:
+				if sumAccount(p.Account, postings).IsPositive() {
+					warnings = append(warnings, Warning{
+						Kind:     NegativePosition,
+						Customer: p.Account.Owner,
+						Symbol:   p.Account.Unit,
+					})
+				}
+			}
+		}
+
+		res = ReverseResult{EntryID: revID, Warnings: warnings}
+		return nil
+	})
+	if err != nil {
+		return ReverseResult{}, err
+	}
+	return res, nil
 }
 
 // InvariantReport is what CheckInvariants found. Later checks add fields

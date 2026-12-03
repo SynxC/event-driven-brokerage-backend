@@ -241,10 +241,10 @@ type savedEntriesTx struct {
 	appended *int
 }
 
-func (tx savedEntriesTx) Append(entry ledger.JournalEntry) error {
-	err := tx.Tx.Append(entry)
+func (tx savedEntriesTx) Append(entry ledger.JournalEntry) (ledger.EntryID, error) {
+	id, err := tx.Tx.Append(entry)
 	if err == nil {
 		*tx.appended++
 	}
-	return err
+	return id, err
 }
